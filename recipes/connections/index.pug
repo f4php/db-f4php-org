@@ -1,0 +1,108 @@
+extends /templates/layouts/recipe.pug
+
+block vars
+  -
+    var sections = [
+      {"id": "basic", "level": "Basic", "title": "Run one query on another database"},
+      {"id": "advanced", "level": "Advanced", "title": "Share an adapter, and its connection, between queries"},
+      {"id": "sophisticated", "level": "Sophisticated", "title": "Switch the database engine for one query"},
+    ]
+
+block prerequisites
+  | Use <code>composer require f4php/db</code>. The default connection comes from the <code>DB_*</code> constants of your <code>F4\Config</code> class, as the <a href="https://github.com/f4php/db#configuration">configuration reference</a> shows. The examples assume a second PostgreSQL database, <code>reports</code>, with a table <code>report (name text, total int)</code>.
+
+block content
+  +section("basic")
+    p <code>DB::select()</code> and the other static calls use the default connection. To run one query elsewhere, create a <code>DB</code> with a connection string, and build the statement on it. Everything after the constructor is the same.
+    +code("Connection string · PHP")
+      :esc
+        use F4\DB;
+
+        $reports = "host='localhost' dbname='reports' user='app' password='…'";
+
+        // this query only
+        $rows = new DB($reports)
+            ->select()
+            ->from('report')
+            ->asTable();
+        // [['name' => 'tasks', 'total' => 4]]
+
+        // every other query keeps the default connection
+        DB::select('current_database()')->asValue();
+        // 'app'
+    ul
+      li The connection string uses PostgreSQL's <code>key='value'</code> form, the one <code>pg_connect()</code> accepts. Without one, the adapter builds it from <code>DB_HOST</code>, <code>DB_PORT</code>, <code>DB_NAME</code>, <code>DB_USERNAME</code> and <code>DB_PASSWORD</code>.
+      li A <code>DB</code> object holds one statement, so create a new one for each query. <code>new DB(…)->select()</code> needs no extra parentheses since PHP 8.4.
+      li Keep the string in configuration, like the default connection. It holds a password.
+  +section("advanced")
+    p A connection belongs to an adapter, and an adapter connects on its first query. Create the adapter once, and every query that uses it shares its connection: pass it to the constructor as <code>adapter:</code>, or call <code>useAdapter()</code> on a builder. A transaction takes a connection string or an adapter in the same way.
+    +code("Shared adapter · PHP")
+      :esc
+        use F4\DB;
+        use F4\DBTransaction;
+        use F4\DB\Adapter\PostgresqlAdapter;
+
+        $reports = new PostgresqlAdapter("host='localhost' dbname='reports' user='app' password='…'");
+
+        new DB(adapter: $reports)->select('current_database()')->asValue();
+        // 'reports'
+
+        DB::select('pg_backend_pid()')->useAdapter($reports)->asValue();
+        // the same backend, so the same session
+
+        // a transaction on the reports database
+        [$updated, $inserted] = new DBTransaction(adapter: $reports)
+            ->add(DB::update('report')
+                ->set(['total' => 5])
+                ->where(['name' => 'tasks'])
+                ->returning('total'))
+            ->add(DB::insert()->into('report')->values(['name' => 'projects', 'total' => 3]))
+            ->commit();
+        // $updated: [['total' => 5]], $inserted: []
+    ul
+      li Use one adapter per database for a request or a job, rather than one per query, so repeated queries reuse the connection.
+      li <code>DBTransaction</code> runs every query it was given on its own adapter, whatever adapter the query had, because a transaction needs one connection. <code>commit()</code> returns one result per query, in order.
+      li <code>DB_PERSIST</code> decides whether PostgreSQL connections are persistent. Each distinct connection string gets its own connection.
+  +section("sophisticated")
+    p The adapter also decides the dialect: how identifiers are quoted and how parameters are numbered. <code>SqliteAdapter</code> takes a file name or <code>:memory:</code>, and <code>MysqlAdapter</code> takes the same <code>key='value'</code> string as PostgreSQL. Switching one query to another engine is a matter of its adapter.
+    +code("Another engine · PHP")
+      :esc
+        use F4\DB;
+        use F4\DB\Adapter\{MysqlAdapter, SqliteAdapter};
+
+        // a local SQLite cache next to the PostgreSQL database
+        $cache = new SqliteAdapter('/var/cache/app/notes.sqlite');
+
+        DB::insert()->into('note')->values(['body' => 'cached'])->useAdapter($cache)->commit();
+
+        $notes = DB::select(['id', 'body'])
+            ->from('note')
+            ->where(['body' => 'cached'])
+            ->useAdapter($cache)
+            ->asTable();
+        // [['id' => 1, 'body' => 'cached']]
+
+        // the same builder, rendered for each engine, without connecting
+        $query = DB::select(['code'])->from('project p')->where(['p.enabled' => true]);
+
+        $query->getPreparedStatement()->query;
+        // SELECT "code" FROM "project" AS "p" WHERE "p"."enabled" = $1
+        $query->getPreparedStatement(adapter: $cache)->query;
+        // SELECT "code" FROM "project" AS "p" WHERE "p"."enabled" = ?
+        $query->getPreparedStatement(adapter: new MysqlAdapter())->query;
+        // SELECT `code` FROM `project` AS `p` WHERE `p`.`enabled` = ?
+    ul
+      li Plain names are quoted by the adapter that renders the query, so <code>p.enabled</code> becomes <code>"p"."enabled"</code> or <code>`p`.`enabled`</code>. SQL you write yourself stays as written, so quote it for the engine it runs on.
+      li PostgreSQL is the first-class target. The SQLite and MySQL adapters connect, bind and fetch, but some builder methods write PostgreSQL syntax, such as <code>ON CONFLICT</code> for MySQL or lateral joins for SQLite. Check the SQL on the engine you use.
+      li Set <code>DB_ADAPTER_CLASS</code> in <code>F4\Config</code> to change the engine for every query. <code>useAdapter()</code> is for the exceptions.
+      li SQLite returns its own storage classes. Pass a <code>resultConverter</code> callback to <code>SqliteAdapter</code> to map values such as booleans.
+
+block references
+  li
+    a(href="https://github.com/f4php/db#configuration") Configuration
+  li
+    a(href="https://github.com/f4php/db#database-adapters") Database adapters
+  li
+    a(href="https://github.com/f4php/db#optional-adapter-sql-compatibility") Optional-adapter SQL compatibility
+  li
+    a(href="https://github.com/f4php/db#optional-result-conversion") Optional result conversion

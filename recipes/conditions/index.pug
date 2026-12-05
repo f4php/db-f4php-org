@@ -1,0 +1,183 @@
+extends /templates/layouts/recipe.pug
+
+block vars
+  -
+    var sections = [
+      {"id": "basic", "level": "Basic", "title": "Write conditions as an array"},
+      {"id": "advanced", "level": "Advanced", "title": "Group conditions with any::of(), all::of() and none::of()"},
+      {"id": "sophisticated", "level": "Sophisticated", "title": "Join tables, and put conditions where they belong"},
+    ]
+
+block prerequisites
+  | Use PostgreSQL and <code>composer require f4php/db</code>. The examples use the tables <code>project</code>, <code>task</code>, <code>manager</code> and <code>project_member</code>. <a href="../../examples/projects.sql" download>Example schema and data</a>.
+
+block content
+  +section("basic")
+    p <code>where()</code> takes an array, and joins its conditions with <code>AND</code>. A column as the key compares it with the value: <code>=</code> for a value, <code>IN</code> for a list, <code>IS NULL</code> for <code>null</code>. Any other key is an SQL expression, with a placeholder for its value.
+    +code("Conditions · PHP")
+      :esc
+        use F4\DB;
+
+        $projects = DB::select(['code'])
+            ->from('project')
+            ->where([
+                'enabled' => true,                    // "enabled" = $1
+                'managerUUID' => null,                // "managerUUID" IS NULL
+                'accountUUID' => [$accountA, $accountB], // "accountUUID" IN ($2,$3)
+                '"code" <> {#}' => 'BETA',            // "code" <> $4
+            ])
+            ->asTable();
+        // [['code' => 'GAMMA']]
+
+        // an expression with several placeholders takes a list of values
+        $tasks = DB::select(['title'])
+            ->from('task')
+            ->where(['"createdAt" BETWEEN {#} AND {#}' => ['2026-01-01', '2026-01-02T23:59:59Z']])
+            ->where(['completed' => false])
+            ->asTable();
+        // [['title' => 'Open']]
+    +code("Generated SQL")
+      :esc
+        SELECT "code" FROM "project"
+        WHERE "enabled" = $1 AND "managerUUID" IS NULL
+          AND "accountUUID" IN ($2,$3) AND "code" <> $4
+
+        SELECT "title" FROM "task"
+        WHERE "createdAt" BETWEEN $1 AND $2 AND "completed" = $3
+    ul
+      li A second <code>where()</code> adds its conditions to the same <code>WHERE</code> with <code>AND</code>. That makes optional filters a matter of plain <code>if</code> statements.
+      li Clauses are written in the order you call them, as SQL orders them. Call <code>where()</code> before <code>orderBy()</code>, as you would write <code>WHERE</code> before <code>ORDER BY</code>.
+      li Values are always bound. Never put input into a key: a key is SQL.
+    +code("Optional filters · PHP")
+      :esc
+        function tasks(?bool $completed, ?string $search): array
+        {
+            $query = DB::select(['title'])->from('task');
+            if ($completed !== null) {
+                $query->where(['completed' => $completed]);
+            }
+            if ($search !== null) {
+                $query->where(['"title" ILIKE {#}' => "%{$search}%"]);
+            }
+            return $query->orderBy('createdAt')->asTable();
+        }
+
+        tasks(false, 'rev');
+        // SELECT "title" FROM "task"
+        // WHERE "completed" = $1 AND "title" ILIKE $2 ORDER BY "createdAt"
+        // [['title' => 'Review']]
+  +section("advanced")
+    p <code>any::of()</code> joins its conditions with <code>OR</code>, <code>all::of()</code> with <code>AND</code>, and <code>none::of()</code> negates an <code>OR</code>. They are short aliases for the condition collections, and nest inside each other and inside <code>where()</code>.
+    +code("Groups · PHP")
+      :esc
+        use F4\DB;
+        use F4\DB\AnyConditionCollection as any;
+        use F4\DB\ConditionCollection as all;
+        use F4\DB\NoneConditionCollection as none;
+
+        // enabled, and either public or without a manager
+        $projects = DB::select(['code'])
+            ->from('project')
+            ->where([
+                'enabled' => true,
+                any::of([
+                    'isPublic' => true,
+                    'managerUUID' => null,
+                ]),
+            ])
+            ->orderBy('code')
+            ->asTable();
+        // [['code' => 'ALPHA'], ['code' => 'GAMMA']]
+
+        // open and public, or done and private
+        $tasks = DB::select(['title'])
+            ->from('task')
+            ->where(any::of([
+                all::of(['completed' => false, 'isPublic' => true]),
+                all::of(['completed' => true, 'isPublic' => false]),
+            ]))
+            ->orderBy('createdAt')
+            ->asTable();
+        // [['title' => 'Open'], ['title' => 'Private'], ['title' => 'Review']]
+
+        // neither done nor private
+        $tasks = DB::select(['title'])
+            ->from('task')
+            ->where(none::of(['completed' => true, 'isPublic' => false]))
+            ->asTable();
+        // [['title' => 'Open'], ['title' => 'Review']]
+    +code("Generated SQL")
+      :esc
+        WHERE "enabled" = $1 AND ("isPublic" = $2 OR "managerUUID" IS NULL)
+
+        WHERE (("completed" = $1 AND "isPublic" = $2) OR ("completed" = $3 AND "isPublic" = $4))
+
+        WHERE NOT ("completed" = $1 OR "isPublic" = $2)
+    ul
+      li Every condition inside <code>any::of()</code> is an alternative, including each entry of an array. To require two things in one alternative, wrap them in <code>all::of()</code>, as above.
+      li A group is parenthesized for you. An expression key that contains <code>OR</code> is not, so write its parentheses yourself, or use <code>any::of()</code>.
+      li The aliases are plain <code>use … as</code> imports, so the names are yours to choose. These are the ones the f4php documentation uses.
+  +section("sophisticated")
+    p Joins are written as in SQL: <code>join()</code>, <code>leftJoin()</code> and the other join types, followed by <code>on()</code> or <code>using()</code>. <code>on()</code> takes the same conditions as <code>where()</code>. To compare a column with another column, use <code>matching::of()</code>, because an array value is always bound data.
+    +code("Joins · PHP")
+      :esc
+        use F4\DB;
+        use F4\DB\AnyConditionCollection as any;
+        use F4\DB\OnConditionCollection as matching;
+
+        // each project with its open tasks; projects without one stay
+        $rows = DB::select(['p.code', 't.title'])
+            ->from('project p')
+            ->leftJoin('task t')
+            ->on([
+                matching::of('t.projectUUID', 'p.projectUUID'),
+                't.completed' => false,
+            ])
+            ->orderBy('p.code', 't.createdAt')
+            ->asTable();
+        // [['code' => 'ALPHA', 'title' => 'Open'],
+        //  ['code' => 'ALPHA', 'title' => 'Review'],
+        //  ['code' => 'BETA', 'title' => null],
+        //  ['code' => 'GAMMA', 'title' => null]]
+
+        // members of public projects, and every membership of a manager named G…
+        $rows = DB::select(['p.code', 'm.name'])
+            ->from('project p')
+            ->join('project_member pm')->using('projectUUID')
+            ->join('manager m')->on(matching::of('m.managerUUID', 'pm.managerUUID'))
+            ->where(any::of([
+                'p.isPublic' => true,
+                '"m"."name" ILIKE {#}' => 'g%',
+            ]))
+            ->orderBy('p.code', 'm.name')
+            ->asTable();
+        // [['code' => 'ALPHA', 'name' => 'Ada'],
+        //  ['code' => 'ALPHA', 'name' => 'Grace'],
+        //  ['code' => 'GAMMA', 'name' => 'Grace']]
+    +code("Generated SQL")
+      :esc
+        SELECT "p"."code", "t"."title"
+        FROM "project" AS "p"
+        LEFT JOIN "task" AS "t"
+          ON "t"."projectUUID" = "p"."projectUUID" AND "t"."completed" = $1
+        ORDER BY "p"."code", "t"."createdAt"
+
+        SELECT "p"."code", "m"."name"
+        FROM "project" AS "p"
+        JOIN "project_member" AS "pm" USING ("projectUUID")
+        JOIN "manager" AS "m" ON "m"."managerUUID" = "pm"."managerUUID"
+        WHERE ("p"."isPublic" = $1 OR "m"."name" ILIKE $2)
+        ORDER BY "p"."code", "m"."name"
+    ul
+      li <code>on(['t.projectUUID' => 'p.projectUUID'])</code> would compare the column with the text <code>'p.projectUUID'</code>. <code>matching::of()</code> accepts only column names, never SQL or values, so it can't be misread.
+      li <code>matching::of(['a.x' => 'b.x', 'a.y' => 'b.y'])</code> compares several pairs at once.
+      li The filter on <code>t.completed</code> sits in <code>on()</code>, so a project without open tasks keeps its row, with <code>null</code> for the task. The same condition in <code>where()</code> would drop BETA and GAMMA. That is SQL's rule, and the builder doesn't change it.
+      li <code>groupBy()</code> and <code>having()</code> work the same way: <code>->groupBy('p.code')->having(['count(*) >= {#}' => 2])</code>.
+
+block references
+  li
+    a(href="https://github.com/f4php/db#where-clauses") WHERE clauses
+  li
+    a(href="https://github.com/f4php/db#join-operations") JOIN operations
+  li
+    a(href="https://github.com/f4php/db#dont-manually-quote-auto-quoted-identifiers") Don't manually quote auto-quoted identifiers

@@ -1,0 +1,118 @@
+extends /templates/layouts/recipe.pug
+
+block vars
+  -
+    var sections = [
+      {"id": "basic", "level": "Basic", "title": "Read rows, a row or a value"},
+      {"id": "advanced", "level": "Advanced", "title": "Run a write, with or without its result"},
+      {"id": "sophisticated", "level": "Sophisticated", "title": "Pass arguments to the tail, or don't run it at all"},
+    ]
+
+block prerequisites
+  | Use PostgreSQL and <code>composer require f4php/db</code>. The examples use the tables <code>project</code>, <code>manager</code> and <code>task</code>. <a href="../../examples/projects.sql" download>Example schema and data</a>.
+
+block content
+  +section("basic")
+    p A statement does nothing until its last call, the tail method. The tail runs it and decides the shape of the result. Choose it by what the caller needs.
+    +code("Read · PHP")
+      :esc
+        use F4\DB;
+
+        // every row: a list of arrays, empty when nothing matches
+        $projects = DB::select(['code', 'enabled'])
+            ->from('project')
+            ->orderBy('code')
+            ->asTable();
+        // [['code' => 'ALPHA', 'enabled' => true], ['code' => 'BETA', ...], ...]
+
+        // the first row, or null when nothing matches
+        $gamma = DB::select(['code', 'enabled'])
+            ->from('project')
+            ->where(['code' => 'GAMMA'])
+            ->asRow();
+        // ['code' => 'GAMMA', 'enabled' => true]
+
+        // the first column of the first row, or null
+        $enabled = DB::select('COUNT(*)')
+            ->from('project')
+            ->where(['enabled' => true])
+            ->asValue();
+        // 2
+    p <code>asTable()</code> suits lists, <code>asRow()</code> a lookup by key, and <code>asValue()</code> a count or a single column. Results are plain PHP arrays and scalars, already typed by the PostgreSQL adapter: <code>enabled</code> is a <code>bool</code>, and the count an <code>int</code>.
+  +section("advanced")
+    p A write ends with <code>commit()</code>, which runs the statement and returns its rows. Without <code>returning()</code> there are none, so it returns an empty array. With <code>returning()</code>, the read tails work on writes too.
+    +code("Write · PHP")
+      :esc
+        // no result needed
+        DB::update('task')
+            ->set(['completed' => true])
+            ->where(['taskUUID' => $taskUUID])
+            ->commit();
+        // []
+
+        // the key of the changed row, or null when no row matched
+        $changedUUID = DB::update('task')
+            ->set(['completed' => false])
+            ->where(['title' => 'Open'])
+            ->returning('taskUUID')
+            ->asValue();
+        // '40000000-0000-4000-8000-000000000001'
+    ul
+      li <code>commit()</code> and <code>asTable()</code> do the same thing. Write <code>commit()</code> for a write and <code>asTable()</code> for a read, so the call says what you expect back.
+      li To learn whether a write matched anything, add <code>returning()</code>. An empty result, or <code>null</code> from <code>asValue()</code>, means no row matched.
+  +section("sophisticated")
+    p The tails take arguments. <code>asValue()</code> picks a column of the first row by name or position, and <code>commit()</code> can stop reading after a number of rows.
+    +code("Tail arguments · PHP")
+      :esc
+        // a column by name
+        $email = DB::select()
+            ->from('manager')
+            ->where(['name' => 'Ada'])
+            ->asValue('email');
+        // 'ada@example.test'
+
+        // a column by position, counting from 0
+        $email = DB::select(['name', 'email'])
+            ->from('manager')
+            ->where(['name' => 'Ada'])
+            ->asValue(1);
+        // 'ada@example.test'
+
+        // read only the first two rows of the result
+        $firstTwo = DB::select('code')
+            ->from('project')
+            ->orderBy('code')
+            ->commit(stopAfter: 2);
+        // [['code' => 'ALPHA'], ['code' => 'BETA']]
+    ul
+      li <code>asRow()</code>, <code>asValue()</code> and <code>commit(stopAfter: 2)</code> stop reading in PHP, but leave the SQL unchanged, so PostgreSQL still produces every row. Add <code>limit()</code> when the database should stop early.
+      li <code>concealing()</code> removes columns from the result after it arrives, and positions count what is left: <code>DB::select()->from('manager')->concealing('passwordHash')</code> returns no <code>passwordHash</code>, and <code>asValue(2)</code> is the <code>email</code>. Prefer names.
+    p Two more calls end a statement without running it. <code>getPreparedStatement()</code> returns the SQL with numbered placeholders, and the parameters, as they would be sent. <code>asSQL()</code> returns the SQL with the values written in, for reading and logging.
+    +code("Without the database · PHP")
+      :esc
+        $query = DB::select(['code'])
+            ->from('project')
+            ->where([
+                'enabled' => true,
+                '"code" LIKE {#}' => 'A%',
+            ]);
+
+        $statement = $query->getPreparedStatement();
+        $statement->query;
+        // SELECT "code" FROM "project" WHERE "enabled" = $1 AND "code" LIKE $2
+        $statement->parameters;
+        // [true, 'A%']
+
+        $query->asSQL();
+        // SELECT "code" FROM "project" WHERE "enabled" = TRUE AND "code" LIKE 'A%'
+    ul
+      li <code>getPreparedStatement()</code> never connects, so a unit test can assert the SQL and parameters a function builds, with no test database and no mocks.
+      li <code>asSQL()</code> connects, because PostgreSQL escapes the values, but it runs nothing. It is for people: the tails always send the prepared statement.
+
+block references
+  li
+    a(href="https://github.com/f4php/db#getting-results") Getting results
+  li
+    a(href="https://github.com/f4php/db#concealing-sensitive-columns") Concealing sensitive columns
+  li
+    a(href="https://github.com/f4php/db#data-types") Data types

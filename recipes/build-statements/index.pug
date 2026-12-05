@@ -1,0 +1,157 @@
+extends /templates/layouts/recipe.pug
+
+block vars
+  -
+    var sections = [
+      {"id": "basic", "level": "Basic", "title": "Read rows with select()"},
+      {"id": "advanced", "level": "Advanced", "title": "Add, change and remove rows"},
+      {"id": "sophisticated", "level": "Sophisticated", "title": "Return what a write changed, and handle conflicts"},
+    ]
+
+block prerequisites
+  | Use PostgreSQL and <code>composer require f4php/db</code>. The examples use the tables <code>project</code>, <code>manager</code>, <code>task</code> and <code>project_member</code>, keyed by UUID columns. <a href="../../examples/projects.sql" download>Example schema and data</a>.
+
+block content
+  +section("basic")
+    p A statement starts with <code>DB::select()</code> and continues in the order SQL writes it: <code>from()</code>, <code>where()</code>, <code>orderBy()</code>, <code>limit()</code>. Each method is named after the clause it writes, so there is nothing to translate.
+    +code("Read · PHP")
+      :esc
+        use F4\DB;
+
+        $projects = DB::select(['code', 'enabled'])
+            ->from('project')
+            ->where(['enabled' => true])
+            ->orderBy('code')
+            ->limit(10)
+            ->asTable();
+        // [['code' => 'ALPHA', 'enabled' => true],
+        //  ['code' => 'GAMMA', 'enabled' => true]]
+    +code("Generated SQL")
+      :esc
+        SELECT "code", "enabled" FROM "project" WHERE "enabled" = $1 ORDER BY "code" LIMIT 10
+    p Plain names such as <code>code</code> or <code>p.code</code> are quoted for you, and every value is a bound parameter. Aliases are written the SQL way, with a space:
+    +code("Join · PHP")
+      :esc
+        $projects = DB::select(['p.code', 'm.name manager'])
+            ->from('project p')
+            ->leftJoin('manager m')
+            ->on(['"m"."managerUUID" = "p"."managerUUID"'])
+            ->orderBy('p.code')
+            ->asTable();
+        // [['code' => 'ALPHA', 'manager' => 'Ada'],
+        //  ['code' => 'BETA', 'manager' => null],
+        //  ['code' => 'GAMMA', 'manager' => null]]
+    +code("Generated SQL")
+      :esc
+        SELECT "p"."code", "m"."name" AS "manager"
+        FROM "project" AS "p"
+        LEFT JOIN "manager" AS "m" ON "m"."managerUUID" = "p"."managerUUID"
+        ORDER BY "p"."code"
+    ul
+      li A string that isn't a plain name, such as the join condition above, is SQL and goes into the statement as written. Quote camelCase columns in it yourself.
+      li Nothing runs until the last call, the tail method. <code>asTable()</code> returns every row as an array. See <a href="../tail-methods/">End a statement with the right tail method</a>.
+  +section("advanced")
+    p Writes follow SQL too: <code>insert()->into()->values()</code>, <code>update()->set()->where()</code> and <code>delete()->from()->where()</code>. A write without a result ends with <code>commit()</code>.
+    +code("Write · PHP")
+      :esc
+        use F4\DB;
+        use F4\DB\Fragment;
+
+        DB::insert()
+            ->into('task')
+            ->values([
+                'taskUUID' => $taskUUID,
+                'projectUUID' => $projectUUID,
+                'title' => 'Write docs',
+                'createdAt' => new Fragment('now()'),
+                'completed' => false,
+                'isPublic' => true,
+            ])
+            ->commit();
+
+        DB::update('task')
+            ->set([
+                'completed' => true,
+                '"title" = "title" || {#}' => ' (done)',
+            ])
+            ->where(['taskUUID' => $taskUUID])
+            ->commit();
+
+        DB::delete()
+            ->from('task')
+            ->where(['taskUUID' => $taskUUID])
+            ->commit();
+    +code("Generated SQL")
+      :esc
+        INSERT INTO "task" ("taskUUID", "projectUUID", "title", "createdAt", "completed", "isPublic")
+        VALUES ($1, $2, $3, now(), $4, $5)
+
+        UPDATE "task" SET "completed" = $1, "title" = "title" || $2 WHERE "taskUUID" = $3
+
+        DELETE FROM "task" WHERE "taskUUID" = $1
+    ul
+      li <code>new Fragment('now()')</code> puts SQL where a value would go. A plain string would be bound as the text <code>'now()'</code>.
+      li A key with a <code>{#}</code> placeholder is an SQL expression, and its value is bound in place of the placeholder. The same works in <code>set()</code>, <code>where()</code>, <code>select()</code> and <code>orderBy()</code>.
+      li <code>update()</code> and <code>delete()</code> change every row that matches. Narrow them with <code>where()</code>, for example by the primary key.
+  +section("sophisticated")
+    p <code>returning()</code> adds <code>RETURNING</code>, so a write returns the rows it changed. <code>onConflict()</code> with <code>doNothing()</code> or <code>doUpdateSet()</code> writes <code>ON CONFLICT</code>. A list of rows inserts them in one statement.
+    +code("Returning and conflicts · PHP")
+      :esc
+        // add both managers to BETA, skip pairs that already exist
+        $added = DB::insert()
+            ->into('project_member')
+            ->values([
+                ['projectUUID' => $betaUUID, 'managerUUID' => $adaUUID],
+                ['projectUUID' => $betaUUID, 'managerUUID' => $graceUUID],
+            ])
+            ->onConflict('projectUUID', 'managerUUID')
+            ->doNothing()
+            ->returning('managerUUID')
+            ->asTable();
+        // first run: [['managerUUID' => '1000…0001'], ['managerUUID' => '1000…0002']]
+        // second run: []
+
+        // disable GAMMA, only if it is enabled
+        $changed = DB::update('project')
+            ->set(['enabled' => false])
+            ->where(['code' => 'GAMMA', 'enabled' => true])
+            ->returning('code', 'enabled')
+            ->asTable();
+        // [['code' => 'GAMMA', 'enabled' => false]], or [] when it was already disabled
+
+        // remove BETA's members, and see who they were
+        $removed = DB::delete()
+            ->from('project_member')
+            ->where(['projectUUID' => $betaUUID])
+            ->returning()
+            ->asTable();
+        // [['projectUUID' => '2000…0002', 'managerUUID' => '1000…0001'], ...]
+    +code("Generated SQL")
+      :esc
+        INSERT INTO "project_member" ("projectUUID", "managerUUID")
+        VALUES ($1, $2), ($3, $4)
+        ON CONFLICT ("projectUUID", "managerUUID") DO NOTHING
+        RETURNING "managerUUID"
+
+        UPDATE "project" SET "enabled" = $1
+        WHERE "code" = $2 AND "enabled" = $3
+        RETURNING "code", "enabled"
+
+        DELETE FROM "project_member" WHERE "projectUUID" = $1 RETURNING *
+    ul
+      li <code>returning()</code> without arguments returns every column, as <code>RETURNING *</code>.
+      li An empty result means no row matched, so the guarded <code>UPDATE</code> above tells you whether the state change happened.
+      li Every row in a list passed to <code>values()</code> needs the same columns, in any order.
+      li <code>doUpdateSet()</code> takes the same arguments as <code>set()</code>, so an upsert reads <code>->onConflict('key')->doUpdateSet(['value' => $value])</code>.
+
+block references
+  li
+    a(href="https://github.com/f4php/db#quick-start") Quick start
+  li
+    a(href="https://github.com/f4php/db#insert-with-values") INSERT with values
+  li
+    a(href="https://github.com/f4php/db#update-statement") UPDATE statement
+  li
+    a(href="https://github.com/f4php/db#delete-statement") DELETE statement
+  li
+    a(href="https://github.com/f4php/db#upsert-insert-with-on-conflict") UPSERT with ON CONFLICT

@@ -1,0 +1,37 @@
+[
+  {
+    "slug": "build-statements",
+    "title": "Build select(), insert(), update() and delete() statements",
+    "topic": "Statements",
+    "description": "Write each statement in the order SQL writes it: read rows, add, change and remove them, then return what a write changed and handle conflicts.",
+    "keywords": "select from where orderBy limit insert into values update set delete returning onConflict doNothing doUpdateSet upsert Fragment now() join alias"
+  },
+  {
+    "slug": "tail-methods",
+    "title": "End a statement with the right tail method",
+    "topic": "Statements",
+    "description": "Pick asTable(), asRow(), asValue() or commit() by what the caller needs, pass arguments to the tail, and read the SQL without running it.",
+    "keywords": "tail asTable asRow asValue commit stopAfter returning asSQL getPreparedStatement parameters placeholders unit test debug concealing result rows"
+  },
+  {
+    "slug": "conditions",
+    "title": "Filter and join with where(), on(), any::of() and all::of()",
+    "topic": "Conditions",
+    "description": "Write conditions as arrays, group them with any::of(), all::of() and none::of(), then join tables with on() and matching::of().",
+    "keywords": "where condition array equality IN IS NULL OR AND NOT any all none AnyConditionCollection ConditionCollection NoneConditionCollection join leftJoin on using OnConditionCollection matching"
+  },
+  {
+    "slug": "subqueries",
+    "title": "Compose queries with placeholders",
+    "topic": "Placeholders",
+    "description": "Bind a value, a list and a subquery, put a builder wherever SQL takes a value or a table, then name parameterized SQL of your own with Fragment.",
+    "keywords": "placeholder {#} {#,...#} {#::#} subquery IN EXISTS ANY derived table with CTE lateral leftJoinLateral select list Fragment parameterized expression reuse"
+  },
+  {
+    "slug": "connections",
+    "title": "Use another connection or adapter for one query",
+    "topic": "Connections",
+    "description": "Run a query on another database with a connection string, share an adapter between queries, and switch to SQLite or MySQL for one statement.",
+    "keywords": "connection string new DB adapter useAdapter PostgresqlAdapter SqliteAdapter MysqlAdapter DBTransaction replica reports Config DB_ADAPTER_CLASS getPreparedStatement"
+  }
+]

@@ -1,0 +1,245 @@
+extends /templates/layouts/base.pug
+
+include /templates/compare.pug
+
+block vars
+  - var title = "DB | The PHP query builder you already know, if you know SQL"
+  - var description = "DB is a PHP query builder, PostgreSQL first, whose methods follow the SQL vocabulary. Three placeholders bind values, lists and whole subqueries anywhere in SQL, with every parameter numbered for you."
+  - var current = 'overview'
+  -
+    var areas = [
+      {"id": "expression", "eyebrow": "Subqueries in an expression", "title": "Two subqueries with their own values, inside one expression"},
+    ]
+  -
+    var vocabulary = [
+      ["SELECT DISTINCT", "selectDistinct()"],
+      ["LEFT JOIN … ON", "leftJoin()->on()"],
+      ["JOIN … USING", "join()->using()"],
+      ["LEFT JOIN LATERAL", "leftJoinLateral()"],
+      ["GROUP BY … HAVING", "groupBy()->having()"],
+      ["UNION ALL", "unionAll()"],
+      ["WITH RECURSIVE", "withRecursive()"],
+      ["INSERT INTO … VALUES", "insert()->into()->values()"],
+      ["ON CONFLICT … DO UPDATE SET", "onConflict()->doUpdateSet()"],
+      ["ON CONFLICT … DO SELECT", "onConflict()->doSelect()"],
+      ["RETURNING", "returning()"],
+    ]
+
+block main
+  main#main
+    section.wrap.hero.hero-statement(aria-labelledby="homepage-title")
+      div
+        span.eyebrow A query builder for PHP, PostgreSQL first
+        h1#homepage-title <span class="h1-small">Know SQL?</span> <span class="h1-big"><em>DB</em> speaks it</span>
+        .hero-description
+          p Every PHP method is named after the SQL it writes, and you chain them in the same order as the statement, so there’s no new vocabulary to learn on top of SQL.
+          p Three placeholders put values, lists and whole subqueries anywhere in your SQL, every value bound as a parameter.
+        .actions
+          a.button.button-primary(href="#placeholders") See the placeholders
+          a.button(href="#recipes") Browse recipes
+      .editor.editor-stack
+        .editor-part
+          .code-bar
+            span <b>1</b> · Write the statement in SQL’s own order
+          pre(tabindex="0")
+            code
+              :esc
+                $projects = DB::select(['p.code', 'm.name manager'])
+                    ->from('project p')
+                    ->leftJoin('manager m')
+                    ->on(matching::of('m.managerUUID', 'p.managerUUID'))
+                    ->where([
+                        'p.enabled' => true,
+                        '"p"."projectUUID" IN ({#::#})' => DB::select('projectUUID')
+                            ->from('project_member')
+                            ->where(['managerUUID' => $graceUUID]),
+                    ])
+                    ->orderBy('p.code')
+                    ->asTable();
+        .editor-part
+          .code-bar
+            span <b>2</b> · It sends the SQL you would have written
+          pre(tabindex="0")
+            code
+              :esc
+                SELECT "p"."code", "m"."name" AS "manager"
+                FROM "project" AS "p"
+                LEFT JOIN "manager" AS "m" ON "m"."managerUUID" = "p"."managerUUID"
+                WHERE "p"."enabled" = $1
+                  AND "p"."projectUUID" IN (SELECT "projectUUID" FROM "project_member"
+                                            WHERE "managerUUID" = $2)
+                ORDER BY "p"."code"
+        .editor-part
+          .code-bar
+            span <b>3</b> · And returns plain arrays
+          pre(tabindex="0")
+            code
+              :esc
+                [
+                    ['code' => 'ALPHA', 'manager' => 'Ada'],
+                    ['code' => 'GAMMA', 'manager' => null],
+                ]
+        .editor-caption
+          a(href="recipes/build-statements/") Build your first statement
+          span SQL order · bound parameters · plain arrays
+    section.wrap.lower-section#vocabulary(aria-labelledby="vocabulary-title")
+      div
+        span.eyebrow Nothing new to learn
+        h2#vocabulary-title The SQL dictionary, in PHP
+        p Most query builders invent a vocabulary of their own, such as <code>whereColumn()</code>, <code>selectSub()</code> or <code>addSelect()</code>, and you learn it on top of SQL. DB follows SQL’s dictionary instead: a clause becomes a method of the same name, in camelCase, and a multi-word keyword becomes one method or a short chain.
+        p Conditions, expressions and aliases are SQL, written as you know them. Plain names such as <code>p.code</code> are quoted for you. If you can read the SQL, you can read the PHP.
+      ul.sql-map
+        each pair in vocabulary
+          li
+            code.sql-keyword= pair[0]
+            code= pair[1]
+    section.wrap.lower-section#placeholders(aria-labelledby="placeholders-title")
+      div
+        span.eyebrow The key idea
+        h2#placeholders-title Three placeholders
+        p Inside any SQL you write, a placeholder stands for a value you pass along. Values become numbered parameters, so nothing you pass is ever pasted into the SQL.
+        p The third placeholder takes another builder. It is what lets you compose a statement from parts, each with its own values: a subquery in a condition, a column, a join or an expression, a common table expression, or a <code>Fragment</code> of SQL you named yourself.
+        .actions
+          a.button(href="recipes/subqueries/") Compose queries with placeholders
+      ul.placeholder-list
+        li
+          code.placeholder {#}
+          b One value
+          span A scalar, <code>null</code> or a date, bound as one parameter.
+          code= "'\"code\" <> {#}' => 'BETA'"
+        li
+          code.placeholder {#,...#}
+          b A list of values
+          span An array, bound as one parameter per element.
+          code= "'\"code\" IN ({#,...#})' => ['ALPHA', 'BETA']"
+        li.is-key
+          code.placeholder {#::#}
+          b A whole query
+          span A builder or a <code>Fragment</code>, written in place. Its own parameters join the statement’s, renumbered in order, however deep it is nested.
+          code= "'\"projectUUID\" IN ({#::#})' => DB::select('projectUUID')->from('project_member')->where([…])"
+    section.examples#examples(aria-labelledby="examples-title")
+      .wrap
+        header.examples-head
+          span.eyebrow Comparison
+          h2#examples-title The same query in DB, Laravel and Symfony
+          p One task, written the way each library’s own documentation would write it. Snippets use Laravel 12’s query builder and Doctrine DBAL 4, the query builder of Symfony applications, and run against the <a href="examples/projects.sql" download>example schema</a>. All three return the same rows from one statement.
+        +area("expression")
+          p A report lists the enabled projects of some accounts, each with the share of its open tasks among the tasks created since a date. The share is an SQL expression around two correlated subqueries, and each subquery needs the date as a parameter.
+          .compare-grid
+            +col("DB")
+              +code("Report · DB", "DB")
+                :esc
+                  $tasks = DB::select('count(*)')
+                      ->from('task t')
+                      ->where([
+                          '"t"."projectUUID" = "p"."projectUUID"',
+                          '"t"."createdAt" >= {#}' => $since,
+                      ]);
+                  $open = (clone $tasks)
+                      ->where(['t.completed' => false]);
+
+                  $projects = DB::select([
+                          'p.code',
+                          'round(100.0 * ({#::#})
+                              / NULLIF(({#::#}), 0))::int AS "openPercent"'
+                              => [$open, $tasks],
+                      ])
+                      ->from('project p')
+                      ->where([
+                          'p.accountUUID' => $accounts,
+                          'p.enabled' => true,
+                      ])
+                      ->orderBy('p.code')
+                      ->asTable();
+                  // [['code' => 'ALPHA', 'openPercent' => 67],
+                  //  ['code' => 'GAMMA', 'openPercent' => 0]]
+              p.compare-note The expression is written as SQL, with a <code>{#::#}</code> for each subquery. Each subquery carries its own values: <code>$since</code> is bound twice, as <code>$1</code> and <code>$3</code>, and the accounts follow as <code>$4</code> and <code>$5</code>. Nothing is spliced or registered by hand.
+            +col("Laravel")
+              +code("Report · Laravel", "Laravel")
+                :esc
+                  $tasks = fn () => DB::table('task as t')
+                      ->selectRaw('count(*)')
+                      ->whereColumn('t.projectUUID', 'p.projectUUID')
+                      ->where('t.createdAt', '>=', $since);
+                  $open = $tasks()->where('t.completed', false);
+                  $all = $tasks();
+
+                  $projects = DB::table('project as p')
+                      ->select('p.code')
+                      ->selectRaw(
+                          'round(100.0 * (' . $open->toSql() . ')
+                              / NULLIF((' . $all->toSql() . '), 0))::int
+                              AS "openPercent"',
+                          [...$open->getBindings(), ...$all->getBindings()],
+                      )
+                      ->whereIn('p.accountUUID', $accounts)
+                      ->where('p.enabled', true)
+                      ->orderBy('p.code')
+                      ->get();
+              p.compare-note Laravel binds a subquery’s values when its own methods place it, but <code>selectSub()</code> can only alias a subquery, not wrap it in an expression. Inside <code>selectRaw()</code>, the SQL and its bindings are spliced by hand with <code>toSql()</code> and <code>getBindings()</code>, and must stay in the same order. Comparing columns takes <code>whereColumn()</code>, comparing values <code>where()</code>.
+            +col("Symfony")
+              +code("Report · Doctrine DBAL", "Symfony")
+                :esc
+                  $tasks = fn () => $conn->createQueryBuilder()
+                      ->select('count(*)')
+                      ->from('task', 't')
+                      ->where('t."projectUUID" = p."projectUUID"')
+                      ->andWhere('t."createdAt" >= :since');
+                  $open = $tasks()->andWhere('NOT t.completed');
+                  $all = $tasks();
+
+                  $projects = $conn->createQueryBuilder()
+                      ->select(
+                          'p.code',
+                          'round(100.0 * (' . $open->getSQL() . ')
+                              / NULLIF((' . $all->getSQL() . '), 0))::int
+                              AS "openPercent"',
+                      )
+                      ->from('project', 'p')
+                      ->where('p."accountUUID" IN (:accounts)')
+                      ->andWhere('p.enabled')
+                      ->orderBy('p.code')
+                      ->setParameter('since', $since)
+                      ->setParameter('accounts', $accounts,
+                          ArrayParameterType::STRING)
+                      ->executeQuery()
+                      ->fetchAllAssociative();
+              p.compare-note The subqueries are builders, but only as text: <code>getSQL()</code> drops any parameter set on them, so the outer builder owns every parameter of the statement, and <code>:since</code> is set there. Names of subqueries built in different places must not clash. Identifiers aren’t quoted, so each camelCase column is quoted by hand.
+          p.compare-verdict <strong>DB.</strong> All three return the same rows from one statement, and all three write the expression as SQL. The difference is the subqueries. In Laravel they become a raw string with a separate binding list, kept in step by hand. In Doctrine DBAL they can’t hold their values at all. In DB a subquery is a value like any other: placed with <code>{#::#}</code>, it brings its SQL and its parameters, so it can be built in another function, reused, or nested, and still be numbered correctly.
+    section.recipe-band#recipes(aria-labelledby="recipes-title")
+      .wrap.catalog
+        nav.contents(aria-label="Recipe index")
+          p.contents-title Recipe index
+          +recipeIndex('recipes/')
+        div
+          .section-head
+            div
+              h2#recipes-title Recipes
+              p Common database tasks, each growing from a Basic example to a Sophisticated one, on the same example schema.
+            .recipe-filter(hidden)
+              label.visually-hidden(for="recipe-search") Filter recipes
+              input#recipe-search(type="search" placeholder="Filter recipes" data-recipe-filter)
+          .recipe-grid#recipe-list
+            each r in recipes
+              article.recipe-card(data-recipe=r.keywords)
+                a(href=`recipes/${r.slug}/`)
+                  span.package-label= r.topic
+                  h3= r.title
+                  p!= r.description
+          p.visually-hidden(role="status" data-filter-status)
+          p.filter-status(data-filter-empty hidden) No matching recipes. Try a clause or a method, such as join or returning.
+    section.wrap.lower-section#get-started(aria-labelledby="start-title")
+      div
+        h2#start-title Get started
+        p DB requires PHP 8.4 and the <code>pgsql</code> extension. It reads its connection from the constants of an <code>F4\Config</code> class, which an <a href="https://f4php.org/">F4</a> app already has. In any other project, define that class as shown in the <a href="https://github.com/f4php/db#configuration">configuration reference</a>.
+        p To try the recipes, load the <a href="examples/projects.sql" download>example schema and data</a> into an empty PostgreSQL database.
+      +code("Terminal")
+        :esc
+          composer require f4php/db
+          psql -d myapp -f projects.sql
+    section.wrap.lower-section#about(aria-labelledby="about-title")
+      h2#about-title About
+      div
+        p DB, published as <code>f4php/db</code>, is a core package of <a href="https://f4php.org/">f4php</a>, a one-man project, and the query builder under <a href="https://relentity.f4php.org/">Relentity</a>. Its repository also holds tested recipes and an agent guide, which <code>vendor/bin/f4php-db-agents install</code> links into your project for coding agents. If it’s made your work easier, starring the repository is a simple way to show your appreciation.
+        p
+          a(href="https://github.com/f4php/db") Star DB on GitHub
