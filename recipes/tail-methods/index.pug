@@ -59,7 +59,8 @@ block content
         // '40000000-0000-4000-8000-000000000001'
     ul
       li <code>commit()</code> and <code>asTable()</code> do the same thing. Write <code>commit()</code> for a write and <code>asTable()</code> for a read, so the call says what you expect back.
-      li To learn whether a write matched anything, add <code>returning()</code>. An empty result, or <code>null</code> from <code>asValue()</code>, means no row matched.
+      li To learn whether a write matched anything, add <code>returning()</code>. An empty result from <code>asTable()</code>, or <code>null</code> from <code>asRow()</code>, means no row matched.
+      li <code>null</code> from <code>asValue()</code> means the same only when the returned column can't be null, like the primary key above. A matched row whose column is <code>NULL</code> also returns <code>null</code>, so for a nullable column, check with <code>asRow()</code>.
   +section("sophisticated")
     p The tails take arguments. <code>asValue()</code> picks a column of the first row by name or position, and <code>commit()</code> can stop reading after a number of rows.
     +code("Tail arguments · PHP")
@@ -87,7 +88,7 @@ block content
     ul
       li <code>asRow()</code>, <code>asValue()</code> and <code>commit(stopAfter: 2)</code> stop reading in PHP, but leave the SQL unchanged, so PostgreSQL still produces every row. Add <code>limit()</code> when the database should stop early.
       li <code>concealing()</code> removes columns from the result after it arrives, and positions count what is left: <code>DB::select()->from('manager')->concealing('passwordHash')</code> returns no <code>passwordHash</code>, and <code>asValue(2)</code> is the <code>email</code>. Prefer names.
-    p Two more calls end a statement without running it. <code>getPreparedStatement()</code> returns the SQL with numbered placeholders, and the parameters, as they would be sent. <code>asSQL()</code> returns the SQL with the values written in, for reading and logging.
+    p Two more calls end a statement without running it. <code>getPreparedStatement()</code> returns the SQL with numbered placeholders, and the parameters, as they would be sent. It works offline.
     +code("Without the database · PHP")
       :esc
         $query = DB::select(['code'])
@@ -102,12 +103,13 @@ block content
         // SELECT "code" FROM "project" WHERE "enabled" = $1 AND "code" LIKE $2
         $statement->parameters;
         // [true, 'A%']
-
+    p <code>getPreparedStatement()</code> never connects, so a unit test can assert the SQL and parameters a function builds, with no test database and no mocks.
+    p <code>asSQL()</code> returns the SQL with the values written in, for reading and logging. It runs nothing, but with the PostgreSQL adapter it needs a connection, because PostgreSQL escapes the values. Without one, it throws.
+    +code("With a connection · PHP")
+      :esc
         $query->asSQL();
         // SELECT "code" FROM "project" WHERE "enabled" = TRUE AND "code" LIKE 'A%'
-    ul
-      li <code>getPreparedStatement()</code> never connects, so a unit test can assert the SQL and parameters a function builds, with no test database and no mocks.
-      li <code>asSQL()</code> connects, because PostgreSQL escapes the values, but it runs nothing. It is for people: the tails always send the prepared statement.
+    p Use <code>asSQL()</code> for people and <code>getPreparedStatement()</code> for tests. The tails always send the prepared statement.
 
 block references
   li

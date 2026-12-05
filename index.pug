@@ -4,7 +4,7 @@ include /templates/compare.pug
 
 block vars
   - var title = "DB | The PHP query builder you already know, if you know SQL"
-  - var description = "DB is a PHP query builder, PostgreSQL first, whose methods follow the SQL vocabulary. Three placeholders bind values, lists and whole subqueries anywhere in SQL, with every parameter numbered for you."
+  - var description = "DB is a PHP query builder, PostgreSQL first, whose methods follow the SQL vocabulary. Three placeholders bind values and lists as parameters, and place whole subqueries anywhere in SQL, their parameters carried along and numbered for you."
   - var current = 'overview'
   -
     var areas = [
@@ -33,7 +33,7 @@ block main
         h1#homepage-title <span class="h1-small">Know SQL?</span> <span class="h1-big"><em>DB</em> speaks it</span>
         .hero-description
           p Every PHP method is named after the SQL it writes, and you chain them in the same order as the statement, so there’s no new vocabulary to learn on top of SQL.
-          p Three placeholders put values, lists and whole subqueries anywhere in your SQL, every value bound as a parameter.
+          p Three placeholders bind values and lists as parameters, and place whole subqueries anywhere in your SQL, with their parameters carried along.
         .actions
           a.button.button-primary(href="#placeholders") See the placeholders
           a.button(href="#recipes") Browse recipes
@@ -97,7 +97,7 @@ block main
       div
         span.eyebrow The key idea
         h2#placeholders-title Three placeholders
-        p Inside any SQL you write, a placeholder stands for a value you pass along. Values become numbered parameters, so nothing you pass is ever pasted into the SQL.
+        p Inside any SQL you write, a placeholder stands for something you pass along. Data passed as a value or a list becomes numbered parameters, never text in the SQL. Builder arguments that aren’t data, such as the <code>10</code> of <code>limit(10)</code>, are written into the SQL as they are.
         p The third placeholder takes another builder. It is what lets you compose a statement from parts, each with its own values: a subquery in a condition, a column, a join or an expression, a common table expression, or a <code>Fragment</code> of SQL you named yourself.
         .actions
           a.button(href="recipes/subqueries/") Compose queries with placeholders
@@ -115,7 +115,7 @@ block main
         li.is-key
           code.placeholder {#::#}
           b A whole query
-          span A builder or a <code>Fragment</code>, written in place. Its own parameters join the statement’s, renumbered in order, however deep it is nested.
+          span A builder or a <code>Fragment</code>. Its SQL is written in place, and its own parameters join the statement’s, renumbered in order, however deep it is nested.
           code= "'\"projectUUID\" IN ({#::#})' => DB::select('projectUUID')->from('project_member')->where([…])"
     section.examples#examples(aria-labelledby="examples-title")
       .wrap
@@ -204,8 +204,8 @@ block main
                           ArrayParameterType::STRING)
                       ->executeQuery()
                       ->fetchAllAssociative();
-              p.compare-note The subqueries are builders, but only as text: <code>getSQL()</code> drops any parameter set on them, so the outer builder owns every parameter of the statement, and <code>:since</code> is set there. Names of subqueries built in different places must not clash. Identifiers aren’t quoted, so each camelCase column is quoted by hand.
-          p.compare-verdict <strong>DB.</strong> All three return the same rows from one statement, and all three write the expression as SQL. The difference is the subqueries. In Laravel they become a raw string with a separate binding list, kept in step by hand. In Doctrine DBAL they can’t hold their values at all. In DB a subquery is a value like any other: placed with <code>{#::#}</code>, it brings its SQL and its parameters, so it can be built in another function, reused, or nested, and still be numbered correctly.
+              p.compare-note Doctrine builders can store parameters too, but <code>getSQL()</code> returns only the SQL. Embedded in the outer expression, it leaves the subqueries’ bindings behind, so <code>:since</code> is set on the outer builder, which binds every parameter of the statement. Names of subqueries built in different places must not clash. Identifiers aren’t quoted, so each camelCase column is quoted by hand.
+          p.compare-verdict <strong>DB.</strong> All three return the same rows from one statement, and all three write the expression as SQL. The difference is the subqueries. In Laravel they become a raw string with a separate binding list, kept in step by hand. In Doctrine DBAL, embedding their <code>getSQL()</code> leaves their bindings behind, so the outer builder sets them all. In DB a subquery is a value like any other: placed with <code>{#::#}</code>, it brings its SQL and its parameters, so it can be built in another function, reused, or nested, and still be numbered correctly.
     section.recipe-band#recipes(aria-labelledby="recipes-title")
       .wrap.catalog
         nav.contents(aria-label="Recipe index")

@@ -166,6 +166,7 @@ block content
                     'GAMMA',
                 ],
             ])
+            ->orderBy('code')
             ->asTable();
         // [['code' => 'ALPHA'], ['code' => 'BETA'], ['code' => 'GAMMA']]
     +code("Generated SQL")
@@ -184,8 +185,9 @@ block content
         SELECT "code" FROM "project" AS "p"
         WHERE ("p"."accountUUID" = ANY (SELECT "accountUUID" FROM "project" WHERE "enabled" = $1)
                OR "p"."code" = $2)
+        ORDER BY "code"
     ul
-      li The lateral join reads the outer row, so each project gets its own first open task. <code>on('true')</code> keeps projects that have none.
+      li The lateral join reads the outer row, so each project gets its own first open task. <code>on('true')</code> keeps projects that have none. Its <code>limit(1)</code> is written into the SQL as <code>LIMIT 1</code>, not bound.
       li The last expression has parentheses of its own because it contains <code>OR</code>. The builder adds none around expression keys.
       li Placeholders work the same in the keys of <code>select()</code>, <code>where()</code>, <code>having()</code>, <code>on()</code>, <code>set()</code> and <code>orderBy()</code>, and in the joins that take a subquery.
   +section("extreme")
@@ -241,7 +243,7 @@ block content
         ORDER BY "p"."code"
         -- parameters: ['2026-01-01', '2026-02-01', false, '2026-01-01', '2026-02-01', true]
     ul
-      li Three levels deep, from the select list through <code>percentOf()</code> and the subqueries to <code>createdBetween()</code>, every value still arrives as a parameter, numbered <code>$1</code> to <code>$6</code> in order.
+      li Three levels deep, from the select list through <code>percentOf()</code> and the subqueries to <code>createdBetween()</code>, every value passed to a condition or a placeholder still arrives as a parameter, numbered <code>$1</code> to <code>$6</code> in order.
       li A fragment without placeholders is plain SQL in a place that would otherwise bind a value, such as <code>new Fragment('now()')</code> in <code>values()</code>.
       li Builders are mutable, so <code>clone</code> one before you extend it for a second use, as <code>$openTasks</code> does. Otherwise both subqueries would filter on <code>completed</code>.
       li A function returning a <code>Fragment</code> is ordinary PHP: give it a typed signature, and test its SQL with <code>getPreparedStatement()</code>, which needs no database.

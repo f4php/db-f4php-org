@@ -29,7 +29,7 @@ block content
     +code("Generated SQL")
       :esc
         SELECT "code", "enabled" FROM "project" WHERE "enabled" = $1 ORDER BY "code" LIMIT 10
-    p Plain names such as <code>code</code> or <code>p.code</code> are quoted for you, and every value is a bound parameter. Aliases are written the SQL way, with a space:
+    p Plain names such as <code>code</code> or <code>p.code</code> are quoted for you, and values in conditions and writes are bound parameters. A number given to <code>limit()</code> is written into the SQL, as <code>LIMIT 10</code> above shows. Aliases are written the SQL way, with a space:
     +code("Join · PHP")
       :esc
         $projects = DB::select(['p.code', 'm.name manager'])
@@ -108,8 +108,8 @@ block content
             ->doNothing()
             ->returning('managerUUID')
             ->asTable();
-        // first run: [['managerUUID' => '1000…0001'], ['managerUUID' => '1000…0002']]
-        // second run: []
+        // [['managerUUID' => '1000…0001'], ['managerUUID' => '1000…0002']]
+        // the same insert again, while the rows exist: []
 
         // disable GAMMA, only if it is enabled
         $changed = DB::update('project')
@@ -125,6 +125,7 @@ block content
             ->where(['projectUUID' => $betaUUID])
             ->returning()
             ->asTable();
+        // both removed rows, in no guaranteed order:
         // [['projectUUID' => '2000…0002', 'managerUUID' => '1000…0001'], ...]
     +code("Generated SQL")
       :esc

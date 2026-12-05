@@ -47,7 +47,7 @@ block content
     ul
       li A second <code>where()</code> adds its conditions to the same <code>WHERE</code> with <code>AND</code>. That makes optional filters a matter of plain <code>if</code> statements.
       li Clauses are written in the order you call them, as SQL orders them. Call <code>where()</code> before <code>orderBy()</code>, as you would write <code>WHERE</code> before <code>ORDER BY</code>.
-      li Values are always bound. Never put input into a key: a key is SQL.
+      li Values in a condition are always bound. Never put input into a key: a key is SQL.
     +code("Optional filters · PHP")
       :esc
         function tasks(?bool $completed, ?string $search): array
@@ -104,6 +104,7 @@ block content
         $tasks = DB::select(['title'])
             ->from('task')
             ->where(none::of(['completed' => true, 'isPublic' => false]))
+            ->orderBy('createdAt')
             ->asTable();
         // [['title' => 'Open'], ['title' => 'Review']]
     +code("Generated SQL")
