@@ -159,6 +159,9 @@ block main
           pre(tabindex="0")
             code
               :esc
+                use F4\DB;
+                use F4\DB\OnConditionCollection as matching;
+
                 $projects = DB::select(['p.code', 'm.name manager'])
                     ->from('project p')
                     ->leftJoin('manager m')
