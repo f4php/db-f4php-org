@@ -24,6 +24,121 @@ block vars
       ["ON CONFLICT … DO SELECT", "onConflict()->doSelect()"],
       ["RETURNING", "returning()"],
     ]
+  -
+    var c = s => `<code>${s}</code>`
+    var sqlColumns = ['Method', 'SQL it writes']
+    var api = [
+      {"id": "start", "title": "Start a statement", "columns": sqlColumns,
+       "note": `Called statically, as ${c('DB::select()')}, or on an instance made with ${c('new DB()')}.`,
+       "rows": [
+        ["select(...$columns)", `${c('SELECT "a", "b" AS "x"')}, or ${c('SELECT *')} without arguments`],
+        ["selectDistinct(...$columns)", c('SELECT DISTINCT …')],
+        ["insert()", c('INSERT')],
+        ["update($table)", c('UPDATE "t"')],
+        ["delete()", c('DELETE')],
+        ["with([$name => $query])", c('WITH "c" AS (…)')],
+        ["withRecursive([$name => $query])", c('WITH RECURSIVE "c" AS (…)')],
+        ["dropTable(...$tables)", c('DROP TABLE "t"')],
+        ["dropTableIfExists(...$tables)", c('DROP TABLE IF EXISTS "t"')],
+        ["dropTableWithCascade(...$tables)", c('DROP TABLE "t" CASCADE')],
+        ["dropTableIfExistsWithCascade(...$tables)", c('DROP TABLE IF EXISTS "t" CASCADE')],
+        ["raw(...$sql)", "any SQL, as written, placeholders included"],
+      ]},
+      {"id": "tables", "title": "Tables and joins", "columns": sqlColumns,
+       "note": `A join takes a table, ${c("'manager m'")} with an alias, or a subquery, then ${c('on()')} or ${c('using()')} unless its type has no condition.`,
+       "rows": [
+        ["from(...$tables)", c('FROM "t" AS "a", "u"')],
+        ["join($table)", c('JOIN "u"')],
+        ["innerJoin($table)", c('INNER JOIN "u"')],
+        ["leftJoin($table)", c('LEFT JOIN "u"')],
+        ["leftOuterJoin($table)", c('LEFT OUTER JOIN "u"')],
+        ["rightJoin($table)", c('RIGHT JOIN "u"')],
+        ["rightOuterJoin($table)", c('RIGHT OUTER JOIN "u"')],
+        ["fullOuterJoin($table)", c('FULL OUTER JOIN "u"')],
+        ["crossJoin($table)", c('CROSS JOIN "u"')],
+        ["naturalJoin($table)", c('NATURAL JOIN "u"')],
+        ["naturalLeftOuterJoin($table)", c('NATURAL LEFT OUTER JOIN "u"')],
+        ["naturalRightOuterJoin($table)", c('NATURAL RIGHT OUTER JOIN "u"')],
+        ["joinLateral($table)", c('JOIN LATERAL …')],
+        ["innerJoinLateral($table)", c('INNER JOIN LATERAL …')],
+        ["leftJoinLateral($table)", c('LEFT JOIN LATERAL …')],
+        ["crossJoinLateral($table)", c('CROSS JOIN LATERAL …')],
+        ["on($conditions)", c('ON …')],
+        ["using(...$columns)", c('USING ("id", "k")')],
+      ]},
+      {"id": "filter", "title": "Filter, group and order", "columns": sqlColumns,
+       "note": `${c('where()')}, ${c('groupBy()')} and ${c('orderBy()')} called again add to the same clause.`,
+       "rows": [
+        ["where($conditions)", c('WHERE "a" = $1 AND …')],
+        ["groupBy(...$columns)", c('GROUP BY ("a", "b")')],
+        ["group(...$columns)", `the same as ${c('groupBy()')}`],
+        ["groupByAll(...$columns)", c('GROUP BY ALL (…)')],
+        ["groupByDistinct(...$columns)", c('GROUP BY DISTINCT (…)')],
+        ["having($conditions)", c('HAVING count(*) > $1')],
+        ["orderBy(...$columns)", c('ORDER BY "a" DESC, "b"')],
+        ["order(...$columns)", `the same as ${c('orderBy()')}`],
+        ["limit($rows, $offset = null)", `${c('LIMIT 10')}, or ${c('LIMIT 10 OFFSET 20')}`],
+        ["offset($rows)", c('OFFSET 20')],
+      ]},
+      {"id": "combine", "title": "Combine results", "columns": sqlColumns,
+       "note": `Call between two statements: ${c("DB::select('a')->from('t')->union()->select('a')->from('u')")}.`,
+       "rows": [
+        ["union()", c('UNION')],
+        ["unionAll()", c('UNION ALL')],
+        ["intersect()", c('INTERSECT')],
+        ["intersectAll()", c('INTERSECT ALL')],
+        ["except()", c('EXCEPT')],
+        ["exceptAll()", c('EXCEPT ALL')],
+      ]},
+      {"id": "write", "title": "Write rows", "columns": sqlColumns,
+       "note": `${c('values()')} takes one row, or a list of rows with the same columns. ${c('set()')} and ${c('doUpdateSet()')} called again add assignments.`,
+       "rows": [
+        ["into($table)", c('INTO "t"')],
+        ["values($row)", c('("a", "b") VALUES ($1, $2), …')],
+        ["set($assignments)", c('SET "a" = $1, …')],
+        ["onConflict(...$columns)", `${c('ON CONFLICT ("a")')}, or ${c('ON CONFLICT')} without arguments`],
+        ["doNothing()", c('DO NOTHING')],
+        ["doUpdateSet($assignments)", c('DO UPDATE SET "b" = $2')],
+        ["doSelect()", `${c('DO SELECT')}, PostgreSQL 19, with ${c('returning()')}`],
+        ["doSelectForUpdate()", c('DO SELECT FOR UPDATE')],
+        ["doSelectForNoKeyUpdate()", c('DO SELECT FOR NO KEY UPDATE')],
+        ["doSelectForShare()", c('DO SELECT FOR SHARE')],
+        ["doSelectForKeyShare()", c('DO SELECT FOR KEY SHARE')],
+        ["returning(...$columns)", `${c('RETURNING "a", "b"')}, or ${c('RETURNING *')} without arguments`],
+      ]},
+      {"id": "conditions", "title": "Conditions and fragments", "columns": ['Class', 'SQL it writes'],
+       "note": `Imported with short aliases: ${c('use F4\\DB\\AnyConditionCollection as any;')} and so on. Any of them goes wherever a condition does.`,
+       "rows": [
+        ["['col' => $value]", `${c('"col" = $1')}, ${c('IN ($1,$2)')} for a list, ${c('IS NULL')} for ${c('null')}`],
+        ["['SQL {#}' => $value]", "the SQL, with its value bound"],
+        ["all::of($conditions)", `${c('… AND …')}, the default of an array`],
+        ["any::of($conditions)", c('(… OR …)')],
+        ["none::of($conditions)", c('NOT (… OR …)')],
+        ["matching::of('a.x', 'b.x')", c('"a"."x" = "b"."x"')],
+        ["new Fragment($sql, $parameters)", "SQL as written, with its own parameters, for any value or placeholder"],
+      ]},
+      {"id": "run", "title": "Run it, or see it", "columns": ['Method', 'Returns'],
+       "note": `The last call of a statement. Only the first five send it to the database.`,
+       "rows": [
+        ["asTable()", "every row, as a list of arrays"],
+        ["commit($stopAfter = null)", `the rows, as ${c('asTable()')}, optionally only the first ${c('$stopAfter')}`],
+        ["asRow()", `the first row, or ${c('null')}`],
+        ["asValue($column = 0)", `one value of the first row, by position or name, or ${c('null')}`],
+        ["DBTransaction::add($queries)->commit()", "one result per statement, all in one transaction"],
+        ["getPreparedStatement()", `${c('->query')} with ${c('$1')}, ${c('$2')}, and ${c('->parameters')}; never connects`],
+        ["asSQL()", "the SQL with the values written in; connects, to escape them"],
+      ]},
+      {"id": "results", "title": "Results and connections", "columns": ['Method', 'Effect'],
+       "rows": [
+        ["concealing(...$keys)", `removes keys from every row, or JSON paths such as ${c("'$.owner.passwordHash'")}`],
+        ["revealing(...$keys)", "brings back concealed keys"],
+        ["concealingStrictly($strict = true)", "whether a concealed key missing from the result throws"],
+        ["new DB($connectionString, adapter: …)", "a builder with its own connection or adapter"],
+        ["useAdapter($adapter)", "runs this statement through another adapter"],
+        ["escapeIdentifier($name)", `a quoted name, as a ${c('Fragment')} for ${c('{#::#}')}`],
+        ["escapeBinary($bytes)", `bytes escaped for ${c('bytea')}; connects`],
+      ]},
+    ]
 
 block main
   main#main
@@ -228,6 +343,15 @@ block main
                   p!= r.description
           p.visually-hidden(role="status" data-filter-status)
           p.filter-status(data-filter-empty hidden) No matching recipes. Try a clause or a method, such as join or returning.
+    section.wrap.api#api(aria-labelledby="api-title")
+      header.api-head
+        span.eyebrow API reference
+        h2#api-title Every method, and the SQL it writes
+        p The whole supported dictionary of DB. A method named after a clause writes that clause, in the order you call it, so the SQL column is the method name read aloud. Plain names are quoted, values become parameters, and anything else is SQL you wrote yourself.
+      .api-groups
+        each g in api
+          +apiGroup(g)
+      p.api-footnote <code>createTable()</code>, <code>alterTable()</code>, <code>createIndex()</code>, <code>createView()</code> and the other schema methods are reserved, and throw until they are implemented. Write such statements with <code>raw()</code>. Each method’s arguments are covered in the <a href="https://github.com/f4php/db#overview">README</a>.
     section.wrap.lower-section#get-started(aria-labelledby="start-title")
       div
         h2#start-title Get started
