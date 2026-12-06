@@ -115,7 +115,7 @@ block vars
         ["any::of($conditions)", c('(… OR …)')],
         ["none::of($conditions)", c('NOT (… OR …)')],
         ["matching::of('a.x', 'b.x')", c('"a"."x" = "b"."x"')],
-        ["new Fragment($sql, $parameters)", "SQL as written, with its own parameters, for any value or placeholder"],
+        ["new Fragment($sql, $parameters)", `SQL as written, with its own parameters; the object fits any ${c('{#::#}')} placeholder`],
       ]},
       {"id": "run", "title": "Run it, or see it", "columns": ['Method', 'Returns'],
        "note": `The last call of a statement. Only the first five send it to the database.`,
