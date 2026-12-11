@@ -43,10 +43,10 @@
   },
   {
     "slug": "subqueries",
-    "title": "Compose queries from builders",
-    "topic": "Subqueries",
-    "description": "Put a builder where a value goes, name one as a column, a table or a common table expression, then write IN and EXISTS where the array forms end.",
-    "keywords": "subquery builder value column derived table from with CTE common table expression lateral matching IN EXISTS NOT EXISTS {#::#} placeholder correlated"
+    "title": "Compose queries with placeholders",
+    "topic": "Placeholders",
+    "description": "Bind a value, a list and a subquery, put a builder wherever SQL takes a value or a table, then name parameterized SQL of your own with Fragment.",
+    "keywords": "placeholder {#} {#,...#} {#::#} subquery IN EXISTS ANY derived table with CTE lateral leftJoinLateral select list Fragment parameterized expression reuse"
   },
   {
     "slug": "safe-writes",

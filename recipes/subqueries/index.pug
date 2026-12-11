@@ -3,9 +3,10 @@ extends /templates/layouts/recipe.pug
 block vars
   -
     var sections = [
-      {"id": "basic", "level": "Basic", "title": "A builder as a value"},
-      {"id": "advanced", "level": "Advanced", "title": "A builder as a column, a table or a named query"},
-      {"id": "sophisticated", "level": "Sophisticated", "title": "IN and EXISTS: where the array forms end"},
+      {"id": "basic", "level": "Basic", "title": "Bind a value, a list and a subquery"},
+      {"id": "advanced", "level": "Advanced", "title": "Put a builder where SQL takes a value or a table"},
+      {"id": "sophisticated", "level": "Sophisticated", "title": "Put subqueries inside any expression"},
+      {"id": "extreme", "level": "Extreme", "title": "Name your own parameterized SQL with Fragment"},
     ]
 
 block prerequisites
@@ -13,113 +14,16 @@ block prerequisites
 
 block content
   +section("basic")
-    p A query builder goes wherever a value goes: as the value of a condition, of an inserted column, or of an assignment. It becomes a parenthesized subquery, and its parameters join the statement's own, numbered in order. You write no SQL for it.
-    +code("Builders as values · PHP")
+    p Inside SQL you write yourself, a placeholder stands for what you pass as the value. There are three: <code>{#}</code> for a value, <code>{#,...#}</code> for a list of values, and <code>{#::#}</code> for a query builder. The first two become bound parameters. The third becomes the builder's SQL, and its parameters join the statement's own.
+    +code("Three placeholders · PHP")
       :esc
         use F4\DB;
 
-        // the open tasks of the project with this code
-        $tasks = DB::select(['title'])
-            ->from('task')
-            ->where([
-                'completed' => false,
-                'projectUUID' => DB::select('projectUUID')->from('project')->where(['code' => 'ALPHA']),
-            ])
-            ->orderBy('createdAt')
-            ->asTable();
-        // [['title' => 'Open'], ['title' => 'Review']]
-
-        // move a finished task to the project with this code
-        $moved = DB::update('task')
-            ->set(['projectUUID' => DB::select('projectUUID')->from('project')->where(['code' => 'ALPHA'])])
-            ->where(['taskUUID' => $hiddenUUID])
-            ->returning('title')
-            ->asTable();
-        // [['title' => 'Hidden project']]
-    +code("Generated SQL")
-      :esc
-        SELECT "title" FROM "task"
-        WHERE "completed" = $1
-          AND "projectUUID" = (SELECT "projectUUID" FROM "project" WHERE "code" = $2)
-        ORDER BY "createdAt"
-
-        UPDATE "task" SET "projectUUID" = (SELECT "projectUUID" FROM "project" WHERE "code" = $1)
-        WHERE "taskUUID" = $2 RETURNING "title"
-    ul
-      li A builder as a value means <code>=</code>, so it must return one column and at most one row. Look it up by a unique column, such as <code>code</code>.
-      li <code>values(['projectUUID' => DB::select(…)])</code> works the same way in an insert.
-      li A list of values needs no subquery: <code>['code' => ['ALPHA', 'BETA']]</code> writes <code>"code" IN ($1,$2)</code>.
-  +section("advanced")
-    p Under a name, a builder becomes a column in <code>select()</code>, a derived table in <code>from()</code> or a join, or a common table expression in <code>with()</code>. A subquery that reads the outer row ties to it with <code>matching::of()</code>, which compares two columns.
-    +code("Builders as columns and tables · PHP")
-      :esc
-        use F4\DB;
-        use F4\DB\OnConditionCollection as matching;
-
-        // a column: each project's manager name
-        $projects = DB::select([
-                'p.code',
-                'manager' => DB::select('name')
-                    ->from('manager m')
-                    ->where([matching::of('m.managerUUID', 'p.managerUUID')]),
-            ])
-            ->from('project p')
-            ->orderBy('p.code')
-            ->asTable();
-        // [['code' => 'ALPHA', 'manager' => 'Ada'],
-        //  ['code' => 'BETA', 'manager' => null],
-        //  ['code' => 'GAMMA', 'manager' => null]]
-
-        // a derived table: open tasks, joined to their projects
-        $rows = DB::select(['open.title', 'p.code'])
-            ->from(['open' => DB::select(['title', 'projectUUID', 'createdAt'])
-                ->from('task')
-                ->where(['completed' => false])])
-            ->join('project p')->using('projectUUID')
-            ->orderBy('open.createdAt')
-            ->asTable();
-        // [['title' => 'Open', 'code' => 'ALPHA'], ['title' => 'Review', 'code' => 'ALPHA']]
-
-        // a common table expression: the same, named up front
-        $rows = DB::with(['open_task' => DB::select()->from('task')->where(['completed' => false])])
-            ->select(['p.code', 't.title'])
-            ->from('project p')
-            ->join('open_task t')->using('projectUUID')
-            ->orderBy('p.code', 't.createdAt')
-            ->asTable();
-        // [['code' => 'ALPHA', 'title' => 'Open'], ['code' => 'ALPHA', 'title' => 'Review']]
-    +code("Generated SQL")
-      :esc
-        SELECT "p"."code",
-          (SELECT "name" FROM "manager" AS "m"
-           WHERE "m"."managerUUID" = "p"."managerUUID") AS "manager"
-        FROM "project" AS "p" ORDER BY "p"."code"
-
-        SELECT "open"."title", "p"."code"
-        FROM (SELECT "title", "projectUUID", "createdAt" FROM "task" WHERE "completed" = $1) AS "open"
-        JOIN "project" AS "p" USING ("projectUUID")
-        ORDER BY "open"."createdAt"
-
-        WITH "open_task" AS (SELECT * FROM "task" WHERE "completed" = $1)
-        SELECT "p"."code", "t"."title"
-        FROM "project" AS "p" JOIN "open_task" AS "t" USING ("projectUUID")
-        ORDER BY "p"."code", "t"."createdAt"
-    ul
-      li The key names the subquery: the column <code>manager</code>, the table <code>open</code>, the expression <code>open_task</code>. After that, its columns are plain names.
-      li Joins take a named builder too. <code>leftJoinLateral(['next' => $builder])->on('true')</code> runs it once per outer row; <a href="../related-records/#sophisticated">Load child rows without a query per parent</a> shows it.
-      li A builder is mutable, so build a new one for each place it goes, or <code>clone</code> it before extending it.
-  +section("sophisticated")
-    p A builder under a column means <code>=</code>. For "is among the results" or "has any results", there is no array form yet, so write the operator around the <code>{#::#}</code> placeholder, which stands for the builder. Keep the hand-written part to that operator.
-    +code("IN and EXISTS · PHP")
-      :esc
-        use F4\DB;
-        use F4\DB\OnConditionCollection as matching;
-
-        // enabled projects that Grace is a member of
         $projects = DB::select(['code'])
             ->from('project')
             ->where([
-                'enabled' => true,
+                '"enabled" = {#}' => true,
+                '"code" IN ({#,...#})' => ['ALPHA', 'BETA', 'GAMMA'],
                 '"projectUUID" IN ({#::#})' => DB::select('projectUUID')
                     ->from('project_member')
                     ->where(['managerUUID' => $graceUUID]),
@@ -127,37 +31,232 @@ block content
             ->orderBy('code')
             ->asTable();
         // [['code' => 'ALPHA'], ['code' => 'GAMMA']]
-
-        // projects without an open task
-        $idle = DB::select(['code'])
-            ->from('project p')
-            ->where([
-                'NOT EXISTS ({#::#})' => DB::select('1')
-                    ->from('task t')
-                    ->where([matching::of('t.projectUUID', 'p.projectUUID'), 't.completed' => false]),
-            ])
-            ->orderBy('code')
-            ->asTable();
-        // [['code' => 'BETA'], ['code' => 'GAMMA']]
     +code("Generated SQL")
       :esc
         SELECT "code" FROM "project"
         WHERE "enabled" = $1
-          AND "projectUUID" IN (SELECT "projectUUID" FROM "project_member" WHERE "managerUUID" = $2)
+          AND "code" IN ($2,$3,$4)
+          AND "projectUUID" IN (SELECT "projectUUID" FROM "project_member" WHERE "managerUUID" = $5)
         ORDER BY "code"
+        -- parameters: [true, 'ALPHA', 'BETA', 'GAMMA', '1000…0002']
+    ul
+      li The subquery's <code>managerUUID</code> is <code>$5</code>. Its parameters are numbered in the order they appear in the final SQL, however deep the builder is nested.
+      li A placeholder takes only its own kind of value: a scalar, <code>null</code> or <code>DateTimeInterface</code> for <code>{#}</code>, an array of those for <code>{#,...#}</code>, a builder or <code>Fragment</code> for <code>{#::#}</code>. Anything else throws when the condition is added.
+      li The shorthand <code>['code' => [...]]</code> writes the same <code>IN</code> list. The placeholder form is for expressions the shorthand can't express.
+  +section("advanced")
+    p Most places that take a value or a table also take a builder, with no placeholder at all: a column in the select list, the value of a condition or an inserted column, a derived table in <code>from()</code>, and a common table expression in <code>with()</code>. Each one is parenthesized for you.
+    +code("Builders as values and tables · PHP")
+      :esc
+        use F4\DB;
+        use F4\DB\OnConditionCollection as matching;
+
+        // a column: the number of open tasks of each project
+        $openTasks = DB::select('count(*)')
+            ->from('task t')
+            ->where([
+                matching::of('t.projectUUID', 'p.projectUUID'),
+                't.completed' => false,
+            ]);
+        $projects = DB::select(['p.code', 'openTasks' => $openTasks])
+            ->from('project p')
+            ->orderBy('p.code')
+            ->asTable();
+        // [['code' => 'ALPHA', 'openTasks' => 2],
+        //  ['code' => 'BETA', 'openTasks' => 0],
+        //  ['code' => 'GAMMA', 'openTasks' => 0]]
+
+        // a value: the projects of the manager with this email
+        $projects = DB::select(['code'])
+            ->from('project')
+            ->where(['managerUUID' => DB::select('managerUUID')
+                ->from('manager')
+                ->where(['email' => 'ada@example.test'])])
+            ->asTable();
+        // [['code' => 'ALPHA']]
+
+        // a derived table
+        $busy = DB::select(['totals.code', 'totals.open'])
+            ->from(['totals' => DB::select([
+                    'p.code',
+                    'count(t.*) FILTER (WHERE NOT t.completed) AS "open"',
+                ])
+                ->from('project p')
+                ->leftJoin('task t')->on(matching::of('t.projectUUID', 'p.projectUUID'))
+                ->groupBy('p.code')])
+            ->where(['"totals"."open" >= {#}' => 1])
+            ->asTable();
+        // [['code' => 'ALPHA', 'open' => 2]]
+
+        // a common table expression
+        $open = DB::with(['open_task' => DB::select()->from('task')->where(['completed' => false])])
+            ->select(['code', 'count(*) AS "open"'])
+            ->from('project p')
+            ->join('open_task t')->using('projectUUID')
+            ->groupBy('code')
+            ->asTable();
+        // [['code' => 'ALPHA', 'open' => 2]]
+    +code("Generated SQL")
+      :esc
+        SELECT "p"."code",
+          (SELECT count(*) FROM "task" AS "t"
+           WHERE "t"."projectUUID" = "p"."projectUUID" AND "t"."completed" = $1) AS "openTasks"
+        FROM "project" AS "p" ORDER BY "p"."code"
+
+        SELECT "code" FROM "project"
+        WHERE "managerUUID" = (SELECT "managerUUID" FROM "manager" WHERE "email" = $1)
+
+        SELECT "totals"."code", "totals"."open"
+        FROM (SELECT "p"."code", count(t.*) FILTER (WHERE NOT t.completed) AS "open"
+              FROM "project" AS "p"
+              LEFT JOIN "task" AS "t" ON "t"."projectUUID" = "p"."projectUUID"
+              GROUP BY ("p"."code")) AS "totals"
+        WHERE "totals"."open" >= $1
+
+        WITH "open_task" AS (SELECT * FROM "task" WHERE "completed" = $1)
+        SELECT "code", count(*) AS "open"
+        FROM "project" AS "p" JOIN "open_task" AS "t" USING ("projectUUID")
+        GROUP BY ("code")
+    ul
+      li A builder as a condition's value means <code>=</code>, so it must return one row. For several, write <code>'"column" IN ({#::#})'</code>.
+      li Inserts and updates take builders too: <code>values(['managerUUID' => DB::select(…)])</code> writes the subquery in place of the value.
+      li A correlated subquery refers to the outer row with <code>matching::of('t.projectUUID', 'p.projectUUID')</code>, which compares two columns. An array value would be bound as text instead.
+  +section("sophisticated")
+    p Where the shorthand ends, <code>{#::#}</code> takes over. Write the SQL you want around it, such as <code>EXISTS</code> or <code>ANY</code>. One expression can hold several placeholders of any kinds, with their values passed as a list, in order.
+    +code("Subqueries in expressions · PHP")
+      :esc
+        use F4\DB;
+        use F4\DB\OnConditionCollection as matching;
+
+        // the next open task of each project, in a lateral join
+        $projects = DB::select(['p.code', 'next.title nextTask'])
+            ->from('project p')
+            ->leftJoinLateral([
+                'next' => DB::select('title')
+                    ->from('task t')
+                    ->where([
+                        matching::of('t.projectUUID', 'p.projectUUID'),
+                        't.completed' => false,
+                    ])
+                    ->orderBy('t.createdAt')
+                    ->limit(1),
+            ])
+            ->on('true')
+            ->orderBy('p.code')
+            ->asTable();
+        // [['code' => 'ALPHA', 'nextTask' => 'Open'],
+        //  ['code' => 'BETA', 'nextTask' => null],
+        //  ['code' => 'GAMMA', 'nextTask' => null]]
+
+        // projects with a task since a date, and projects of disabled accounts or GAMMA
+        $projects = DB::select(['code'])
+            ->from('project p')
+            ->where([
+                'EXISTS ({#::#})' => DB::select('1')
+                    ->from('task t')
+                    ->where([
+                        matching::of('t.projectUUID', 'p.projectUUID'),
+                        '"t"."createdAt" >= {#}' => '2026-01-02',
+                    ]),
+            ])
+            ->asTable();
+        // [['code' => 'ALPHA']]
+
+        $projects = DB::select(['code'])
+            ->from('project p')
+            ->where([
+                '("p"."accountUUID" = ANY ({#::#}) OR "p"."code" = {#})' => [
+                    DB::select('accountUUID')->from('project')->where(['enabled' => false]),
+                    'GAMMA',
+                ],
+            ])
+            ->orderBy('code')
+            ->asTable();
+        // [['code' => 'ALPHA'], ['code' => 'BETA'], ['code' => 'GAMMA']]
+    +code("Generated SQL")
+      :esc
+        SELECT "p"."code", "next"."title" AS "nextTask"
+        FROM "project" AS "p"
+        LEFT JOIN LATERAL (SELECT "title" FROM "task" AS "t"
+                           WHERE "t"."projectUUID" = "p"."projectUUID" AND "t"."completed" = $1
+                           ORDER BY "t"."createdAt" LIMIT 1) AS "next" ON true
+        ORDER BY "p"."code"
 
         SELECT "code" FROM "project" AS "p"
-        WHERE NOT EXISTS (SELECT 1 FROM "task" AS "t"
-                          WHERE "t"."projectUUID" = "p"."projectUUID" AND "t"."completed" = $1)
+        WHERE EXISTS (SELECT 1 FROM "task" AS "t"
+                      WHERE "t"."projectUUID" = "p"."projectUUID" AND "t"."createdAt" >= $1)
+
+        SELECT "code" FROM "project" AS "p"
+        WHERE ("p"."accountUUID" = ANY (SELECT "accountUUID" FROM "project" WHERE "enabled" = $1)
+               OR "p"."code" = $2)
         ORDER BY "code"
     ul
-      li <code>{#::#}</code> puts the builder's SQL in place, and its parameters with it. The column outside it is SQL now, so its camelCase name needs quotes.
-      li Two related placeholders exist for the same purpose: <code>{#}</code> binds one value and <code>{#,...#}</code> a list. Reach for them only where the array forms can't say it.
-      li Often a join says the same thing without a subquery: <code>->join('project_member pm')->using('projectUUID')->where(['pm.managerUUID' => $graceUUID])</code>.
+      li A lateral join needs no placeholder: under an alias key, the builder becomes <code>LATERAL (…) AS "next"</code>. It reads the outer row, so each project gets its own first open task. <code>on('true')</code> keeps projects that have none. Its <code>limit(1)</code> is written into the SQL as <code>LIMIT 1</code>, not bound.
+      li The last expression has parentheses of its own because it contains <code>OR</code>. The builder adds none around expression keys.
+      li Placeholders work the same in the keys of <code>select()</code>, <code>where()</code>, <code>having()</code>, <code>on()</code>, <code>set()</code> and <code>orderBy()</code>, and in the joins that take a subquery.
+  +section("extreme")
+    p A <code>Fragment</code> is a piece of SQL with its own placeholders and values. Return one from a function, and the piece gets a name, arguments and a place to be tested. A fragment goes wherever a builder goes, through <code>{#::#}</code>, and can itself contain builders and other fragments.
+    +code("Fragments · PHP")
+      :esc
+        use F4\DB;
+        use F4\DB\{Fragment, QueryBuilderInterface};
+        use F4\DB\OnConditionCollection as matching;
+
+        // a condition with its own values
+        function createdBetween(string $from, string $to): Fragment
+        {
+            return new Fragment('"t"."createdAt" >= {#} AND "t"."createdAt" < {#}', [$from, $to]);
+        }
+
+        // an expression around two builders
+        function percentOf(QueryBuilderInterface $part, QueryBuilderInterface $whole): Fragment
+        {
+            return new Fragment('round(100.0 * ({#::#}) / NULLIF(({#::#}), 0))::int', [$part, $whole]);
+        }
+
+        // the tasks of the outer project created in January
+        $tasks = DB::select('count(*)')
+            ->from('task t')
+            ->where([
+                matching::of('t.projectUUID', 'p.projectUUID'),
+                createdBetween('2026-01-01', '2026-02-01'),
+            ]);
+        $openTasks = (clone $tasks)->where(['t.completed' => false]);
+
+        $projects = DB::select([
+                'p.code',
+                '{#::#} AS "openPercent"' => percentOf($openTasks, $tasks),
+            ])
+            ->from('project p')
+            ->where(['enabled' => true])
+            ->orderBy('p.code')
+            ->asTable();
+        // [['code' => 'ALPHA', 'openPercent' => 67],
+        //  ['code' => 'GAMMA', 'openPercent' => 0]]
+    +code("Generated SQL")
+      :esc
+        SELECT "p"."code",
+          round(100.0 * (SELECT count(*) FROM "task" AS "t"
+                         WHERE "t"."projectUUID" = "p"."projectUUID"
+                           AND "t"."createdAt" >= $1 AND "t"."createdAt" < $2
+                           AND "t"."completed" = $3)
+            / NULLIF((SELECT count(*) FROM "task" AS "t"
+                      WHERE "t"."projectUUID" = "p"."projectUUID"
+                        AND "t"."createdAt" >= $4 AND "t"."createdAt" < $5), 0))::int AS "openPercent"
+        FROM "project" AS "p"
+        WHERE "enabled" = $6
+        ORDER BY "p"."code"
+        -- parameters: ['2026-01-01', '2026-02-01', false, '2026-01-01', '2026-02-01', true]
+    ul
+      li Three levels deep, from the select list through <code>percentOf()</code> and the subqueries to <code>createdBetween()</code>, every value passed to a condition or a placeholder still arrives as a parameter, numbered <code>$1</code> to <code>$6</code> in order.
+      li A fragment without placeholders is plain SQL in a place that would otherwise bind a value, such as <code>new Fragment('now()')</code> in <code>values()</code>.
+      li Builders are mutable, so <code>clone</code> one before you extend it for a second use, as <code>$openTasks</code> does. Otherwise both subqueries would filter on <code>completed</code>.
+      li A function returning a <code>Fragment</code> is ordinary PHP: give it a typed signature, and test its SQL with <code>getPreparedStatement()</code>, which needs no database.
 
 block references
   li
-    a(href="https://github.com/f4php/db#subqueries-with--placeholder") Subqueries
+    a(href="https://github.com/f4php/db#placeholders") Placeholders
+  li
+    a(href="https://github.com/f4php/db#subqueries-with--placeholder") Subqueries with the {#::#} placeholder
   li
     a(href="https://github.com/f4php/db#common-table-expressions-ctes") Common table expressions
   li
