@@ -10,7 +10,8 @@ CREATE TABLE manager (
 
 CREATE TABLE project (
     "projectUUID" uuid PRIMARY KEY,
-    "managerUUID" uuid REFERENCES manager,
+    "teamleadManagerUUID" uuid REFERENCES manager,
+    "productManagerUUID" uuid REFERENCES manager,
     "accountUUID" uuid NOT NULL,
     code text NOT NULL UNIQUE,
     enabled boolean NOT NULL,
@@ -54,13 +55,13 @@ INSERT INTO manager ("managerUUID", name, email, "passwordHash") VALUES
     ('10000000-0000-4000-8000-000000000001', 'Ada', 'ada@example.test', 'fixture-value'),
     ('10000000-0000-4000-8000-000000000002', 'Grace', 'grace@example.test', 'fixture-value');
 
-INSERT INTO project ("projectUUID", "managerUUID", "accountUUID", code, enabled, "isPublic") VALUES
+INSERT INTO project ("projectUUID", "teamleadManagerUUID", "productManagerUUID", "accountUUID", code, enabled, "isPublic") VALUES
     ('20000000-0000-4000-8000-000000000001', '10000000-0000-4000-8000-000000000001',
-     '30000000-0000-4000-8000-000000000001', 'ALPHA', true, true),
+     '10000000-0000-4000-8000-000000000002', '30000000-0000-4000-8000-000000000001', 'ALPHA', true, true),
     ('20000000-0000-4000-8000-000000000002', NULL,
-     '30000000-0000-4000-8000-000000000001', 'BETA', false, false),
+     '10000000-0000-4000-8000-000000000001', '30000000-0000-4000-8000-000000000001', 'BETA', false, false),
     ('20000000-0000-4000-8000-000000000003', NULL,
-     '30000000-0000-4000-8000-000000000002', 'GAMMA', true, false);
+     NULL, '30000000-0000-4000-8000-000000000002', 'GAMMA', true, false);
 
 INSERT INTO task ("taskUUID", "projectUUID", title, "createdAt", completed, "isPublic") VALUES
     ('40000000-0000-4000-8000-000000000001', '20000000-0000-4000-8000-000000000001',

@@ -65,10 +65,10 @@ block content
         //  ['code' => 'BETA', 'openTasks' => 0],
         //  ['code' => 'GAMMA', 'openTasks' => 0]]
 
-        // a value: the projects of the manager with this email
+        // a value: the projects led by the manager with this email
         $projects = DB::select(['code'])
             ->from('project')
-            ->where(['managerUUID' => DB::select('managerUUID')
+            ->where(['teamleadManagerUUID' => DB::select('managerUUID')
                 ->from('manager')
                 ->where(['email' => 'ada@example.test'])])
             ->asTable();
@@ -103,7 +103,7 @@ block content
         FROM "project" AS "p" ORDER BY "p"."code"
 
         SELECT "code" FROM "project"
-        WHERE "managerUUID" = (SELECT "managerUUID" FROM "manager" WHERE "email" = $1)
+        WHERE "teamleadManagerUUID" = (SELECT "managerUUID" FROM "manager" WHERE "email" = $1)
 
         SELECT "totals"."code", "totals"."open"
         FROM (SELECT "p"."code", count(t.*) FILTER (WHERE NOT t.completed) AS "open"

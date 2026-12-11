@@ -162,10 +162,10 @@ block main
                 use F4\DB;
                 use F4\DB\OnConditionCollection as matching;
 
-                $projects = DB::select(['p.code', 'm.name manager'])
+                $projects = DB::select(['p.code', 'm.name teamlead'])
                     ->from('project p')
                     ->leftJoin('manager m')
-                    ->on(matching::of('m.managerUUID', 'p.managerUUID'))
+                    ->on(matching::of('m.managerUUID', 'p.teamleadManagerUUID'))
                     ->where([
                         'p.enabled' => true,
                         '"p"."projectUUID" IN ({#::#})' => DB::select('projectUUID')
@@ -180,9 +180,9 @@ block main
           pre(tabindex="0")
             code
               :esc
-                SELECT "p"."code", "m"."name" AS "manager"
+                SELECT "p"."code", "m"."name" AS "teamlead"
                 FROM "project" AS "p"
-                LEFT JOIN "manager" AS "m" ON "m"."managerUUID" = "p"."managerUUID"
+                LEFT JOIN "manager" AS "m" ON "m"."managerUUID" = "p"."teamleadManagerUUID"
                 WHERE "p"."enabled" = $1
                   AND "p"."projectUUID" IN (SELECT "projectUUID" FROM "project_member"
                                             WHERE "managerUUID" = $2)
@@ -194,8 +194,8 @@ block main
             code
               :esc
                 [
-                    ['code' => 'ALPHA', 'manager' => 'Ada'],
-                    ['code' => 'GAMMA', 'manager' => null],
+                    ['code' => 'ALPHA', 'teamlead' => 'Ada'],
+                    ['code' => 'GAMMA', 'teamlead' => null],
                 ]
         .editor-caption
           a(href="recipes/build-statements/") Build your first statement

@@ -33,7 +33,7 @@ block content
         // ['code' => 'GAMMA', 'enabled' => true]
 
         // the first column of the first row, or null
-        $managerUUID = DB::select('managerUUID')
+        $teamleadManagerUUID = DB::select('teamleadManagerUUID')
             ->from('project')
             ->where(['code' => 'ALPHA'])
             ->asValue();

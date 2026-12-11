@@ -34,23 +34,28 @@ block content
       :esc
         use F4\DB\OnConditionCollection as matching;
 
-        $projects = DB::select(['p.code', 'm.name manager'])
+        // each project's team lead and product manager: the same table, joined twice
+        $projects = DB::select(['p.code', 'tl.name teamlead', 'prod.name productManager'])
             ->from('project p')
-            ->leftJoin('manager m')
-            ->on(matching::of('m.managerUUID', 'p.managerUUID'))
+            ->leftJoin('manager tl')
+            ->on(matching::of('tl.managerUUID', 'p.teamleadManagerUUID'))
+            ->leftJoin('manager prod')
+            ->on(matching::of('prod.managerUUID', 'p.productManagerUUID'))
             ->orderBy('p.code')
             ->asTable();
-        // [['code' => 'ALPHA', 'manager' => 'Ada'],
-        //  ['code' => 'BETA', 'manager' => null],
-        //  ['code' => 'GAMMA', 'manager' => null]]
+        // [['code' => 'ALPHA', 'teamlead' => 'Ada', 'productManager' => 'Grace'],
+        //  ['code' => 'BETA', 'teamlead' => null, 'productManager' => 'Ada'],
+        //  ['code' => 'GAMMA', 'teamlead' => null, 'productManager' => null]]
     +code("Generated SQL")
       :esc
-        SELECT "p"."code", "m"."name" AS "manager"
+        SELECT "p"."code", "tl"."name" AS "teamlead", "prod"."name" AS "productManager"
         FROM "project" AS "p"
-        LEFT JOIN "manager" AS "m" ON "m"."managerUUID" = "p"."managerUUID"
+        LEFT JOIN "manager" AS "tl" ON "tl"."managerUUID" = "p"."teamleadManagerUUID"
+        LEFT JOIN "manager" AS "prod" ON "prod"."managerUUID" = "p"."productManagerUUID"
         ORDER BY "p"."code"
     ul
-      li <code>matching::of()</code> compares two columns. An array such as <code>on(['m.managerUUID' => 'p.managerUUID'])</code> would compare the column with that text, because array values are always bound data.
+      li <code>matching::of()</code> compares two columns, here a manager's key with the project's column for each role. An array such as <code>on(['tl.managerUUID' => 'p.teamleadManagerUUID'])</code> would compare the column with that text, because array values are always bound data.
+      li Each alias names one use of the table, so <code>manager</code> can be joined once per role.
       li Nothing runs until the last call, the tail method. <code>asTable()</code> returns every row as an array. See <a href="../tail-methods/">End a statement with the right tail method</a>.
   +section("advanced")
     p Writes follow SQL too: <code>insert()->into()->values()</code>, <code>update()->set()->where()</code> and <code>delete()->from()->where()</code>. A write without a result ends with <code>commit()</code>.

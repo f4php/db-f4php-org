@@ -23,7 +23,7 @@ block content
             ->from('project')
             ->where([
                 'enabled' => true,                       // "enabled" = $1
-                'managerUUID' => null,                   // "managerUUID" IS NULL
+                'teamleadManagerUUID' => null,           // "teamleadManagerUUID" IS NULL
                 'accountUUID' => [$accountA, $accountB], // "accountUUID" IN ($2,$3)
                 none::of(['code' => 'BETA']),            // NOT ("code" = $4)
             ])
@@ -32,7 +32,7 @@ block content
     +code("Generated SQL")
       :esc
         SELECT "code" FROM "project"
-        WHERE "enabled" = $1 AND "managerUUID" IS NULL
+        WHERE "enabled" = $1 AND "teamleadManagerUUID" IS NULL
           AND "accountUUID" IN ($2,$3) AND NOT ("code" = $4)
     ul
       li A second <code>where()</code> adds its conditions to the same <code>WHERE</code> with <code>AND</code>. That makes optional filters a matter of plain <code>if</code> statements.
@@ -66,14 +66,14 @@ block content
         use F4\DB\ConditionCollection as all;
         use F4\DB\NoneConditionCollection as none;
 
-        // enabled, and either public or without a manager
+        // enabled, and either public or without a team lead
         $projects = DB::select(['code'])
             ->from('project')
             ->where([
                 'enabled' => true,
                 any::of([
                     'isPublic' => true,
-                    'managerUUID' => null,
+                    'teamleadManagerUUID' => null,
                 ]),
             ])
             ->orderBy('code')
@@ -100,7 +100,7 @@ block content
         // [['title' => 'Open'], ['title' => 'Review']]
     +code("Generated SQL")
       :esc
-        WHERE "enabled" = $1 AND ("isPublic" = $2 OR "managerUUID" IS NULL)
+        WHERE "enabled" = $1 AND ("isPublic" = $2 OR "teamleadManagerUUID" IS NULL)
 
         WHERE (("completed" = $1 AND "isPublic" = $2) OR ("completed" = $3 AND "isPublic" = $4))
 
