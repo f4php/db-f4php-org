@@ -1,0 +1,166 @@
+extends /templates/layouts/recipe.pug
+
+block vars
+  -
+    var sections = [
+      {"id": "basic", "level": "Basic", "title": "Two queries, grouped in PHP"},
+      {"id": "advanced", "level": "Advanced", "title": "One query, with children as a JSON list"},
+      {"id": "sophisticated", "level": "Sophisticated", "title": "Embed whole rows, and conceal what they shouldn't show"},
+    ]
+
+block prerequisites
+  | Use PostgreSQL and <code>composer require f4php/db</code>. The examples use the tables <code>project</code>, <code>task</code>, <code>manager</code> and <code>project_member</code>. <a href="../../examples/projects.sql" download>Example schema and data</a>.
+
+block content
+  +section("basic")
+    p Load the parents, then all their children with one <code>IN</code> query, and group the children in PHP. That is two queries however many parents there are, and the grouping is a <code>foreach</code> anyone can step through.
+    +code("Two queries · PHP")
+      :esc
+        use F4\DB;
+
+        function enabledProjectsWithTasks(): array
+        {
+            $projects = DB::select(['projectUUID', 'code'])
+                ->from('project')
+                ->where(['enabled' => true])
+                ->orderBy('code')
+                ->asTable();
+            if ($projects === []) {
+                return [];
+            }
+
+            $tasks = DB::select(['projectUUID', 'title', 'completed'])
+                ->from('task')
+                ->where(['projectUUID' => array_column($projects, 'projectUUID')])
+                ->orderBy('createdAt', 'taskUUID')
+                ->asTable();
+
+            $tasksByProject = [];
+            foreach ($tasks as $task) {
+                $projectUUID = $task['projectUUID'];
+                unset($task['projectUUID']);
+                $tasksByProject[$projectUUID][] = $task;
+            }
+            foreach ($projects as &$project) {
+                $project['tasks'] = $tasksByProject[$project['projectUUID']] ?? [];
+            }
+            unset($project);
+
+            return $projects;
+        }
+
+        enabledProjectsWithTasks();
+        // [['projectUUID' => '2000…0001', 'code' => 'ALPHA', 'tasks' => [
+        //      ['title' => 'Open', 'completed' => false],
+        //      ['title' => 'Private', 'completed' => true],
+        //      ['title' => 'Review', 'completed' => false]]],
+        //  ['projectUUID' => '2000…0003', 'code' => 'GAMMA', 'tasks' => [
+        //      ['title' => 'Hidden project', 'completed' => true]]]]
+    +code("Generated SQL")
+      :esc
+        SELECT "projectUUID", "code" FROM "project" WHERE "enabled" = $1 ORDER BY "code"
+
+        SELECT "projectUUID", "title", "completed" FROM "task"
+        WHERE "projectUUID" IN ($1,$2) ORDER BY "createdAt", "taskUUID"
+    ul
+      li The early return matters: a condition with an empty list throws.
+      li A query per project inside a loop is the N+1 problem: 50 projects, 51 queries. The <code>IN</code> query replaces all of them.
+      li A plain join of projects and tasks also works, but repeats every project column on every task row, and needs de-duplicating in PHP.
+      li Another child list, such as members, is one more <code>IN</code> query and one more grouping loop. The pattern is short enough to repeat; it needs no relation classes or a <code>with('tasks')</code> helper.
+  +section("advanced")
+    p When the nested structure is the output itself, such as a JSON response, PostgreSQL can build it. A <code>LATERAL</code> subquery runs once per project and collects its tasks with <code>jsonb_agg()</code>. The PostgreSQL adapter decodes <code>jsonb</code> into PHP arrays.
+    +code("JSON list per row · PHP")
+      :esc
+        use F4\DB;
+
+        $tasks = DB::select(<<<'SQL'
+                COALESCE(jsonb_agg(
+                    jsonb_build_object('title', "task"."title", 'completed', "task"."completed")
+                    ORDER BY "task"."createdAt", "task"."taskUUID"
+                ), '[]') AS "tasks"
+                SQL)
+            ->from('task')
+            ->where(['"task"."projectUUID" = "p"."projectUUID"']);
+
+        $projects = DB::select(['p.code', '"t"."tasks"'])
+            ->from('project p')
+            ->leftJoinLateral(['({#::#}) AS "t"' => $tasks])->on('true')
+            ->orderBy('p.code')
+            ->asTable();
+        // [['code' => 'ALPHA', 'tasks' => [
+        //      ['title' => 'Open', 'completed' => false],
+        //      ['title' => 'Private', 'completed' => true],
+        //      ['title' => 'Review', 'completed' => false]]],
+        //  ['code' => 'BETA', 'tasks' => []],
+        //  ['code' => 'GAMMA', 'tasks' => [['title' => 'Hidden project', 'completed' => true]]]]
+    +code("Generated SQL")
+      :esc
+        SELECT "p"."code", "t"."tasks"
+        FROM "project" AS "p"
+        LEFT JOIN LATERAL (
+          SELECT COALESCE(jsonb_agg(
+              jsonb_build_object('title', "task"."title", 'completed', "task"."completed")
+              ORDER BY "task"."createdAt", "task"."taskUUID"
+          ), '[]') AS "tasks"
+          FROM "task" WHERE "task"."projectUUID" = "p"."projectUUID"
+        ) AS "t" ON true
+        ORDER BY "p"."code"
+    ul
+      li <code>{#::#}</code> puts the subquery's SQL in place, and its parameters with it. <code>on('true')</code> is the usual condition for a lateral join.
+      li <code>COALESCE(…, '[]')</code> gives BETA an empty list instead of <code>null</code>.
+      li This is one query, but denser SQL and PostgreSQL only. For a page that just loops over tasks, the two queries above are simpler.
+  +section("sophisticated")
+    p <code>to_jsonb("m".*)</code> embeds a whole row as an object. When such a row holds a secret, <code>concealing()</code> removes it from the result with a path that starts at the output column. A path passes through lists by itself, so one path covers every member.
+    +code("Whole rows and concealing · PHP")
+      :esc
+        use F4\DB;
+        use F4\DB\OnConditionCollection as matching;
+
+        $members = DB::select(<<<'SQL'
+                COALESCE(jsonb_agg(to_jsonb("mm".*) ORDER BY "mm"."name"), '[]') AS "members"
+                SQL)
+            ->from('project_member pm')
+            ->join('manager mm')->using('managerUUID')
+            ->where(['"pm"."projectUUID" = "p"."projectUUID"']);
+
+        $projects = DB::select(['p.code', 'to_jsonb("m".*) AS "manager"', '"ms"."members"'])
+            ->from('project p')
+            ->leftJoin('manager m')->on(matching::of('m.managerUUID', 'p.managerUUID'))
+            ->leftJoinLateral(['({#::#}) AS "ms"' => $members])->on('true')
+            ->where(['p.enabled' => true])
+            ->orderBy('p.code')
+            ->concealing('$.manager.passwordHash', '$.members.passwordHash')
+            ->asTable();
+        // [['code' => 'ALPHA',
+        //   'manager' => ['name' => 'Ada', 'email' => 'ada@example.test', 'managerUUID' => '1000…0001'],
+        //   'members' => [
+        //       ['name' => 'Ada', 'email' => 'ada@example.test', 'managerUUID' => '1000…0001'],
+        //       ['name' => 'Grace', 'email' => 'grace@example.test', 'managerUUID' => '1000…0002']]],
+        //  ['code' => 'GAMMA',
+        //   'manager' => null,
+        //   'members' => [['name' => 'Grace', 'email' => 'grace@example.test', 'managerUUID' => '1000…0002']]]]
+    +code("Generated SQL")
+      :esc
+        SELECT "p"."code", to_jsonb("m".*) AS "manager", "ms"."members"
+        FROM "project" AS "p"
+        LEFT JOIN "manager" AS "m" ON "m"."managerUUID" = "p"."managerUUID"
+        LEFT JOIN LATERAL (
+          SELECT COALESCE(jsonb_agg(to_jsonb("mm".*) ORDER BY "mm"."name"), '[]') AS "members"
+          FROM "project_member" AS "pm"
+          JOIN "manager" AS "mm" USING ("managerUUID")
+          WHERE "pm"."projectUUID" = "p"."projectUUID"
+        ) AS "ms" ON true
+        WHERE "p"."enabled" = $1
+        ORDER BY "p"."code"
+    ul
+      li <code>concealing()</code> changes the result in PHP, not the SQL. Prefer it to <code>unset()</code> loops over nested data, which miss the next place the row shows up.
+      li Concealment is strict by default: a path that names a missing key throws, so a renamed column can't leak quietly. <code>null</code>, like GAMMA's manager, is skipped.
+      li To send only some fields, use <code>jsonb_build_object()</code> as above instead of <code>to_jsonb(… .*)</code>. A whole row is convenient, but includes every column added to the table later.
+
+block references
+  li
+    a(href="https://github.com/f4php/db#subqueries-with--placeholder") Subqueries with the {#::#} placeholder
+  li
+    a(href="https://github.com/f4php/db#concealing-keys-inside-related-json") Concealing keys inside related JSON
+  li
+    a(href="https://github.com/f4php/db#strict-concealment") Strict concealment

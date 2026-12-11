@@ -136,7 +136,7 @@ export default defineConfig({
           source: [
             '# DB (f4php/db)',
             '> DB, the Composer package f4php/db, is a PHP query builder, PostgreSQL first, whose methods follow the SQL vocabulary: select(), leftJoinLateral(), onConflict(), doUpdateSet(), returning(), chained in the order SQL writes them. Three placeholders work inside any SQL you write: {#} binds a value and {#,...#} a list as parameters, and {#::#} inserts the SQL of a subquery or any other builder or Fragment, carrying its own parameters along, renumbered. Builder arguments that are not data, such as limit(10), appear literally in the SQL. Results are plain PHP arrays. Each recipe below is plain Markdown with examples from Basic to Sophisticated, some up to Extreme, built from the same source as its HTML page.',
-            'Source code: https://github.com/f4php/db (reference README and tested recipes in recipes/)',
+            'Source code: https://github.com/f4php/db (reference README). The recipes exist only on this site.',
             `## API reference\n\n- [DB API reference](${siteUrl}api.md): every method of DB, grouped by clause, with the SQL it writes, and the condition classes`,
             ...sections,
             `## Optional\n\n- [DB overview](${siteUrl}): the SQL vocabulary, the three placeholders, and one query in DB, Laravel and Symfony side by side, as HTML\n- [Relentity recipes](https://relentity.f4php.org/llms.txt): relations on request, built on DB\n- [f4php recipes](https://f4php.org/llms.txt): recipes for the F4 framework, DB and Relentity within an F4 app`,

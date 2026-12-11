@@ -1,0 +1,142 @@
+extends /templates/layouts/recipe.pug
+
+block vars
+  -
+    var sections = [
+      {"id": "basic", "level": "Basic", "title": "A page of rows, and the total"},
+      {"id": "advanced", "level": "Advanced", "title": "Let the user filter and sort"},
+      {"id": "sophisticated", "level": "Sophisticated", "title": "Continue after the last row with a cursor"},
+    ]
+
+block prerequisites
+  | Use PostgreSQL and <code>composer require f4php/db</code>. The examples use the table <code>task</code>. <a href="../../examples/projects.sql" download>Example schema and data</a>.
+
+block content
+  +section("basic")
+    p <code>limit($count, $offset)</code> writes <code>LIMIT</code> and <code>OFFSET</code>. The total is a second query with <code>COUNT(*)</code>. Keep the conditions in a plain array, so both queries use the same ones.
+    +code("Page and total · PHP")
+      :esc
+        use F4\DB;
+
+        function publicTasks(int $page, int $perPage = 20): array
+        {
+            $conditions = ['isPublic' => true];
+
+            $tasks = DB::select(['title'])
+                ->from('task')
+                ->where($conditions)
+                ->orderBy('createdAt', 'taskUUID')
+                ->limit($perPage, (max(1, $page) - 1) * $perPage)
+                ->asTable();
+
+            $total = DB::select('COUNT(*)')
+                ->from('task')
+                ->where($conditions)
+                ->asValue();
+
+            return ['tasks' => $tasks, 'total' => $total];
+        }
+
+        publicTasks(1, perPage: 2);
+        // ['tasks' => [['title' => 'Open'], ['title' => 'Hidden project']], 'total' => 3]
+        publicTasks(2, perPage: 2);
+        // ['tasks' => [['title' => 'Review']], 'total' => 3]
+    +code("Generated SQL")
+      :esc
+        SELECT "title" FROM "task" WHERE "isPublic" = $1
+        ORDER BY "createdAt", "taskUUID" LIMIT 2 OFFSET 2
+
+        SELECT COUNT(*) FROM "task" WHERE "isPublic" = $1
+    ul
+      li End <code>orderBy()</code> with a unique column. "Open" and "Hidden project" were created at the same moment, and without <code>taskUUID</code> either could land on either page.
+      li The number of pages is <code>(int) ceil($total / $perPage)</code>. A page size from the request needs a limit of its own, such as <code>min(100, max(1, $perPage))</code>.
+      li Don't derive the count from the page query with <code>(clone $query)->select('COUNT(*)')</code>: a second <code>select()</code> extends the select list, so it would ask for <code>"title", COUNT(*)</code>. Share the conditions array instead.
+      li Two queries are clearer than <code>COUNT(*) OVER ()</code> on every row, which also gives no total for an empty page. The five lines above are the whole mechanism, so they need no Paginator class.
+  +section("advanced")
+    p Filters from a form are <code>if</code> statements that add to the conditions. A sort order from a form is SQL, so never pass it on: map the allowed choices to <code>orderBy()</code> arguments with <code>match</code>, and fall back to a default for anything else.
+    +code("Filter and sort · PHP")
+      :esc
+        use F4\DB;
+
+        function tasks(?bool $completed, string $sort, int $page, int $perPage = 20): array
+        {
+            $conditions = [];
+            if ($completed !== null) {
+                $conditions['completed'] = $completed;
+            }
+            $order = match ($sort) {
+                'newest' => [['createdAt' => 'DESC'], ['taskUUID' => 'DESC']],
+                'title' => ['title', 'taskUUID'],
+                default => ['createdAt', 'taskUUID'],
+            };
+
+            $tasks = DB::select(['title'])
+                ->from('task')
+                ->where($conditions)
+                ->orderBy(...$order)
+                ->limit($perPage, (max(1, $page) - 1) * $perPage)
+                ->asTable();
+
+            $total = DB::select('COUNT(*)')->from('task')->where($conditions)->asValue();
+
+            return ['tasks' => $tasks, 'total' => $total];
+        }
+
+        tasks(null, 'newest', 1, perPage: 2);
+        // ['tasks' => [['title' => 'Review'], ['title' => 'Private']], 'total' => 4]
+        tasks(false, 'title', 1, perPage: 2);
+        // ['tasks' => [['title' => 'Open'], ['title' => 'Review']], 'total' => 2]
+        tasks(true, '"title"; DROP TABLE task', 1, perPage: 2);
+        // the default order: ['tasks' => [['title' => 'Hidden project'], ['title' => 'Private']], 'total' => 2]
+    +code("Generated SQL")
+      :esc
+        SELECT "title" FROM "task"
+        ORDER BY "createdAt" DESC, "taskUUID" DESC LIMIT 2 OFFSET 0
+
+        SELECT "title" FROM "task" WHERE "completed" = $1
+        ORDER BY "title", "taskUUID" LIMIT 2 OFFSET 0
+    ul
+      li An empty conditions array writes no <code>WHERE</code> at all, so a form with no filters needs no special case.
+      li Each sort keeps a unique column last, in the same direction as the rest.
+      li Case-insensitive search is one more condition: <code>$conditions['"title" ILIKE {#}'] = "%{$search}%"</code>. The value is bound; only the key is SQL.
+  +section("sophisticated")
+    p <code>OFFSET</code> makes PostgreSQL read and skip every row before the page, and rows added while someone scrolls shift the pages, so items repeat or vanish. A cursor continues after the last row seen instead. Use it for deep pages of large tables, or a feed with "load more". It gives no total and no jump to page N, so an ordinary admin list doesn't need it.
+    +code("Cursor · PHP")
+      :esc
+        use F4\DB;
+
+        // $after is the last row of the previous page, or null for the first page
+        function publicTasksAfter(?array $after, int $limit = 20): array
+        {
+            $query = DB::select(['taskUUID', 'title', 'createdAt'])
+                ->from('task')
+                ->where(['isPublic' => true]);
+            if ($after !== null) {
+                $query->where(['("createdAt", "taskUUID") > ({#}, {#})' => [$after['createdAt'], $after['taskUUID']]]);
+            }
+            return $query
+                ->orderBy('createdAt', 'taskUUID')
+                ->limit($limit)
+                ->asTable();
+        }
+
+        $first = publicTasksAfter(null, limit: 2);
+        // titles: 'Open', 'Hidden project'
+        $next = publicTasksAfter($first[array_key_last($first)], limit: 2);
+        // titles: 'Review'
+    +code("Generated SQL")
+      :esc
+        SELECT "taskUUID", "title", "createdAt" FROM "task"
+        WHERE "isPublic" = $1 AND ("createdAt", "taskUUID") > ($2, $3)
+        ORDER BY "createdAt", "taskUUID" LIMIT 2
+    ul
+      li The row comparison compares <code>createdAt</code> first, and <code>taskUUID</code> only when the times are equal, so rows created at the same moment are neither skipped nor repeated.
+      li The cursor, the comparison and <code>orderBy()</code> list the same columns in the same order and direction. For newest first, use <code>&lt;</code> and <code>DESC</code> on both columns.
+      li An index on <code>("createdAt", "taskUUID")</code> lets each page start where the last one ended.
+      li Send the cursor to the client as an opaque token, for example base64-encoded JSON of those two values.
+
+block references
+  li
+    a(href="https://github.com/f4php/db#common-operations") Common operations
+  li
+    a(href="https://github.com/f4php/db#builder-instances-are-mutable") Builder instances are mutable

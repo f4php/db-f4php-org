@@ -12,7 +12,7 @@ CREATE TABLE project (
     "projectUUID" uuid PRIMARY KEY,
     "managerUUID" uuid REFERENCES manager,
     "accountUUID" uuid NOT NULL,
-    code text NOT NULL,
+    code text NOT NULL UNIQUE,
     enabled boolean NOT NULL,
     "isPublic" boolean NOT NULL
 );

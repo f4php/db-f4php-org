@@ -1,0 +1,193 @@
+extends /templates/layouts/recipe.pug
+
+block vars
+  -
+    var sections = [
+      {"id": "basic", "level": "Basic", "title": "Let SQL compute the new value"},
+      {"id": "advanced", "level": "Advanced", "title": "Handle duplicates without checking first"},
+      {"id": "sophisticated", "level": "Sophisticated", "title": "Insert or update, and get or create"},
+    ]
+
+block prerequisites
+  | Use PostgreSQL and <code>composer require f4php/db</code>. The examples use the tables <code>project</code>, <code>task</code> and <code>project_member</code>; <code>project.code</code> is unique. <a href="../../examples/projects.sql" download>Example schema and data</a>. <code>doSelect()</code> needs PostgreSQL 19 or later.
+
+block content
+  +section("basic")
+    p A write that depends on the current data should say so in SQL, so the database computes the value in the same statement. Reading a value, changing it in PHP and writing it back loses updates when two requests do it at once.
+    +code("Values from SQL · PHP")
+      :esc
+        use F4\DB;
+        use F4\DB\Fragment;
+
+        // flip a task, and get its new state
+        $completed = DB::update('task')
+            ->set(['"completed" = NOT "completed"'])
+            ->where(['taskUUID' => $openUUID])
+            ->returning('completed')
+            ->asValue();
+        // true: "Open" was not completed
+
+        // a value from another table: a builder becomes a subquery
+        DB::insert()
+            ->into('task')
+            ->values([
+                'taskUUID' => $taskUUID,
+                'projectUUID' => DB::select('projectUUID')->from('project')->where(['code' => 'BETA']),
+                'title' => 'Plan',
+                'createdAt' => new Fragment('now()'),
+                'completed' => false,
+                'isPublic' => false,
+            ])
+            ->commit();
+
+        // rows built in PHP, in one statement
+        function addMembers(string $projectUUID, array $managerUUIDs): void
+        {
+            if ($managerUUIDs === []) {
+                return;
+            }
+            $rows = [];
+            foreach ($managerUUIDs as $managerUUID) {
+                $rows[] = ['projectUUID' => $projectUUID, 'managerUUID' => $managerUUID];
+            }
+            DB::insert()->into('project_member')->values($rows)->commit();
+        }
+
+        addMembers($betaUUID, [$adaUUID, $graceUUID]);
+    +code("Generated SQL")
+      :esc
+        UPDATE "task" SET "completed" = NOT "completed"
+        WHERE "taskUUID" = $1 RETURNING "completed"
+
+        INSERT INTO "task" ("taskUUID", "projectUUID", "title", "createdAt", "completed", "isPublic")
+        VALUES ($1, (SELECT "projectUUID" FROM "project" WHERE "code" = $2), $3, now(), $4, $5)
+
+        INSERT INTO "project_member" ("projectUUID", "managerUUID") VALUES ($1, $2), ($3, $4)
+    ul
+      li The same goes for counters and balances: <code>'"total" = "total" + {#}' => $amount</code> in <code>set()</code>, never a value read a moment earlier.
+      li An empty list in <code>values()</code> is an error, hence the guard. One statement for many rows beats one per row; for tens of thousands, use PostgreSQL <code>COPY</code>.
+      li Pick the columns of a write explicitly. Passing a request array to <code>values()</code> or <code>set()</code> turns its keys into column names, which are SQL.
+  +section("advanced")
+    p Checking whether a row exists before inserting it is a race: another request can insert it in between. Let the unique constraint decide. When a duplicate is an error to report, catch <code>DuplicateRecordException</code>. When it is a normal outcome, <code>onConflict()->doNothing()</code> skips it, and <code>returning()</code> tells you whether a row was added.
+    +code("Duplicates · PHP")
+      :esc
+        use F4\DB;
+        use F4\DB\Exception\DuplicateRecordException;
+
+        // false when the code is taken, for a form to report
+        function createProject(string $projectUUID, string $code, string $accountUUID): bool
+        {
+            try {
+                DB::insert()
+                    ->into('project')
+                    ->values([
+                        'projectUUID' => $projectUUID,
+                        'accountUUID' => $accountUUID,
+                        'code' => $code,
+                        'enabled' => true,
+                        'isPublic' => false,
+                    ])
+                    ->commit();
+                return true;
+            } catch (DuplicateRecordException) {
+                return false;
+            }
+        }
+
+        createProject($deltaUUID, 'DELTA', $accountA); // true
+        createProject($otherUUID, 'ALPHA', $accountA); // false
+
+        // adding a member twice is not an error; true when the row is new
+        function addMember(string $projectUUID, string $managerUUID): bool
+        {
+            return DB::insert()
+                ->into('project_member')
+                ->values(['projectUUID' => $projectUUID, 'managerUUID' => $managerUUID])
+                ->onConflict('projectUUID', 'managerUUID')
+                ->doNothing()
+                ->returning('managerUUID')
+                ->asValue() !== null;
+        }
+
+        addMember($alphaUUID, $adaUUID);  // false: Ada is already a member
+        addMember($deltaUUID, $adaUUID);  // true
+    +code("Generated SQL")
+      :esc
+        INSERT INTO "project" ("projectUUID", "accountUUID", "code", "enabled", "isPublic")
+        VALUES ($1, $2, $3, $4, $5)
+
+        INSERT INTO "project_member" ("projectUUID", "managerUUID") VALUES ($1, $2)
+        ON CONFLICT ("projectUUID", "managerUUID") DO NOTHING
+        RETURNING "managerUUID"
+    ul
+      li <code>onConflict()</code> names the columns of a unique constraint or primary key: what makes two rows "the same".
+      li Catch the specific exception, and only where you can say something useful about it. Other errors keep propagating.
+      li The same applies to updates and deletes: <code>returning()</code> says whether a row matched, so they need no <code>SELECT</code> first either.
+  +section("sophisticated")
+    p An upsert inserts a row, or updates the one that is already there, in one atomic statement. <code>doUpdateSet()</code> takes what <code>set()</code> takes; <code>"excluded"</code> is PostgreSQL's name for the row that was not inserted. On PostgreSQL 19, <code>doSelect()</code> returns the existing row unchanged: get or create, without writing.
+    +code("Upsert and get or create · PHP")
+      :esc
+        use F4\DB;
+
+        // create the project, or make an existing one public or private
+        function saveProject(string $projectUUID, string $code, string $accountUUID, bool $isPublic): string
+        {
+            return DB::insert()
+                ->into('project')
+                ->values([
+                    'projectUUID' => $projectUUID,
+                    'accountUUID' => $accountUUID,
+                    'code' => $code,
+                    'enabled' => true,
+                    'isPublic' => $isPublic,
+                ])
+                ->onConflict('code')
+                ->doUpdateSet(['"isPublic" = "excluded"."isPublic"'])
+                ->returning('projectUUID')
+                ->asValue();
+        }
+
+        saveProject($otherUUID, 'GAMMA', $accountA, true);
+        // '2000…0003': GAMMA's own id; it is now public, and keeps its account
+
+        // the id of the project with this code, created if there is none (PostgreSQL 19+)
+        function projectUUIDByCode(string $projectUUID, string $code, string $accountUUID): string
+        {
+            return DB::insert()
+                ->into('project')
+                ->values([
+                    'projectUUID' => $projectUUID,
+                    'accountUUID' => $accountUUID,
+                    'code' => $code,
+                    'enabled' => true,
+                    'isPublic' => false,
+                ])
+                ->onConflict('code')
+                ->doSelect()
+                ->returning('projectUUID')
+                ->asValue();
+        }
+    +code("Generated SQL")
+      :esc
+        INSERT INTO "project" ("projectUUID", "accountUUID", "code", "enabled", "isPublic")
+        VALUES ($1, $2, $3, $4, $5)
+        ON CONFLICT ("code") DO UPDATE SET "isPublic" = "excluded"."isPublic"
+        RETURNING "projectUUID"
+
+        INSERT INTO "project" ("projectUUID", "accountUUID", "code", "enabled", "isPublic")
+        VALUES ($1, $2, $3, $4, $5)
+        ON CONFLICT ("code") DO SELECT
+        RETURNING "projectUUID"
+    ul
+      li <code>doUpdateSet()</code> changes only the columns it names. The values of the insert apply to a new row only.
+      li <code>doSelect()</code> requires <code>returning()</code>. It does not write the row or fire update triggers, so it replaces the old trick of a no-op <code>DO UPDATE</code> just to get the row back.
+      li To change the existing row afterwards in the same transaction, lock it with <code>doSelectForUpdate()</code>; <code>doSelectForNoKeyUpdate()</code>, <code>doSelectForShare()</code> and <code>doSelectForKeyShare()</code> take weaker locks.
+      li Keep one function per kind of write. A generic <code>save(array $data)</code> that guesses between insert and update hides which columns and conditions each write uses.
+
+block references
+  li
+    a(href="https://github.com/f4php/db#insert-several-rows") INSERT several rows
+  li
+    a(href="https://github.com/f4php/db#upsert-insert-with-on-conflict") UPSERT with ON CONFLICT
+  li
+    a(href="https://github.com/f4php/db#get-or-create-on-conflict-do-select-postgresql-19") Get or create (ON CONFLICT DO SELECT)

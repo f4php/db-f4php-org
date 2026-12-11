@@ -21,11 +21,46 @@
     "keywords": "where condition array equality IN IS NULL OR AND NOT any all none AnyConditionCollection ConditionCollection NoneConditionCollection join leftJoin on using OnConditionCollection matching"
   },
   {
+    "slug": "pagination",
+    "title": "Show results page by page",
+    "topic": "Lists",
+    "description": "Return a page of rows with limit() and the total with COUNT(*), let the user filter and sort through an allowlist, then continue after the last row with a cursor.",
+    "keywords": "pagination page limit offset count total perPage sort order allowlist match filter form keyset cursor load more infinite scroll"
+  },
+  {
+    "slug": "grouping",
+    "title": "Count and sum per group with groupBy() and having()",
+    "topic": "Lists",
+    "description": "Count rows per group, keep groups with no rows and filter groups with having(), then return several aggregates from one query.",
+    "keywords": "groupBy group by having count sum avg aggregate FILTER COALESCE numeric dashboard statistics per day date_trunc leftJoin"
+  },
+  {
+    "slug": "related-records",
+    "title": "Load child rows without a query per parent",
+    "topic": "Lists",
+    "description": "Load parents and their children in two queries, build a JSON list per row in one query, then embed whole rows and conceal what they shouldn’t show.",
+    "keywords": "N+1 related records children one-to-many IN array_column grouping jsonb_agg jsonb_build_object to_jsonb leftJoinLateral lateral nested JSON concealing"
+  },
+  {
     "slug": "subqueries",
     "title": "Compose queries with placeholders",
     "topic": "Placeholders",
     "description": "Bind a value, a list and a subquery, put a builder wherever SQL takes a value or a table, then name parameterized SQL of your own with Fragment.",
     "keywords": "placeholder {#} {#,...#} {#::#} subquery IN EXISTS ANY derived table with CTE lateral leftJoinLateral select list Fragment parameterized expression reuse"
+  },
+  {
+    "slug": "safe-writes",
+    "title": "Write safely: computed values, duplicates and get or create",
+    "topic": "Writes",
+    "description": "Let SQL compute the new value, handle duplicates without checking first, then insert or update in one statement, and get or create a row.",
+    "keywords": "insert update counter increment toggle race condition values list DuplicateRecordException unique constraint onConflict doNothing doUpdateSet excluded upsert doSelect get or create doSelectForUpdate"
+  },
+  {
+    "slug": "transactions",
+    "title": "Run writes together with DBTransaction",
+    "topic": "Writes",
+    "description": "Run several writes all or nothing, insert child rows that need the parent’s key, then build the list in code, read the results and handle failure.",
+    "keywords": "DBTransaction transaction atomic all or nothing add commit rollback BEGIN COMMIT dependent rows subquery results RollbackFailedException"
   },
   {
     "slug": "connections",

@@ -1,0 +1,145 @@
+extends /templates/layouts/recipe.pug
+
+block vars
+  -
+    var sections = [
+      {"id": "basic", "level": "Basic", "title": "Several writes, all or nothing"},
+      {"id": "advanced", "level": "Advanced", "title": "Child rows that need the parent's key"},
+      {"id": "sophisticated", "level": "Sophisticated", "title": "Build the list in code, read results, handle failure"},
+    ]
+
+block prerequisites
+  | Use PostgreSQL and <code>composer require f4php/db</code>. The examples use the tables <code>project</code>, <code>task</code> and <code>project_member</code>; <code>project.code</code> is unique. <a href="../../examples/projects.sql" download>Example schema and data</a>.
+
+block content
+  +section("basic")
+    p <code>DBTransaction::add()</code> takes builders without running them. <code>commit()</code> runs them in order between <code>BEGIN</code> and <code>COMMIT</code> on one connection, and returns one result per statement. If any statement fails, it rolls back and rethrows, so either every change is saved or none is.
+    +code("Transaction · PHP")
+      :esc
+        use F4\DB;
+        use F4\DBTransaction;
+
+        // disable GAMMA and remove its members, together
+        [$disabled, $removed] = DBTransaction::add([
+            DB::update('project')
+                ->set(['enabled' => false])
+                ->where(['projectUUID' => $gammaUUID]),
+            DB::delete()
+                ->from('project_member')
+                ->where(['projectUUID' => $gammaUUID])
+                ->returning('managerUUID'),
+        ])->commit();
+        // $disabled: [], no returning()
+        // $removed: [['managerUUID' => '1000…0002']]
+    +code("Generated SQL")
+      :esc
+        BEGIN
+        UPDATE "project" SET "enabled" = $1 WHERE "projectUUID" = $2
+        DELETE FROM "project_member" WHERE "projectUUID" = $1 RETURNING "managerUUID"
+        COMMIT
+    ul
+      li Builders end without a tail method: the transaction runs them. Results come in the order of <code>add()</code>; <code>BEGIN</code> and <code>COMMIT</code> have none.
+      li A single statement is atomic already. Use a transaction when two or more writes belong together.
+      li <code>DBTransaction::add()->commit()</code> is the whole API, so call it where the writes happen. It needs no unit-of-work or transaction-manager class around it.
+  +section("advanced")
+    p Statements are queued, so PHP can't read the key of a new parent before its children are built. Look the parent up with a subquery by a unique value instead: inside the transaction, the subquery sees the row inserted a moment earlier.
+    +code("Dependent rows · PHP")
+      :esc
+        use F4\DB;
+        use F4\DBTransaction;
+
+        function createProjectWithMembers(string $projectUUID, string $code, string $accountUUID, array $managerUUIDs): void
+        {
+            $statements = [
+                DB::insert()
+                    ->into('project')
+                    ->values([
+                        'projectUUID' => $projectUUID,
+                        'accountUUID' => $accountUUID,
+                        'code' => $code,
+                        'enabled' => true,
+                        'isPublic' => false,
+                    ]),
+            ];
+            foreach ($managerUUIDs as $managerUUID) {
+                $statements[] = DB::insert()
+                    ->into('project_member')
+                    ->values([
+                        'projectUUID' => DB::select('projectUUID')->from('project')->where(['code' => $code]),
+                        'managerUUID' => $managerUUID,
+                    ]);
+            }
+            DBTransaction::add($statements)->commit();
+        }
+
+        createProjectWithMembers($deltaUUID, 'DELTA', $accountA, [$adaUUID, $graceUUID]);
+        // DELTA, with Ada and Grace as members
+    +code("Generated SQL")
+      :esc
+        BEGIN
+        INSERT INTO "project" ("projectUUID", "accountUUID", "code", "enabled", "isPublic")
+        VALUES ($1, $2, $3, $4, $5)
+        INSERT INTO "project_member" ("projectUUID", "managerUUID")
+        VALUES ((SELECT "projectUUID" FROM "project" WHERE "code" = $1), $2)
+        INSERT INTO "project_member" ("projectUUID", "managerUUID")
+        VALUES ((SELECT "projectUUID" FROM "project" WHERE "code" = $1), $2)
+        COMMIT
+    ul
+      li Here the key is known in PHP anyway, since the caller passes <code>$projectUUID</code>. The subquery is for keys the database generates, such as an identity column.
+      li The lookup needs a unique value, such as <code>code</code>. Without one, insert the parent on its own with <code>returning()</code>, then the children, and decide what happens if the second step fails.
+      li Don't open a transaction with <code>DB::raw('BEGIN')</code> and separate queries: each of those may run on a different connection.
+  +section("sophisticated")
+    p Collect builders in an array with ordinary <code>if</code> statements, then add them all. Read a result by its position in that array. When a statement fails, the transaction has already rolled back by the time the exception reaches you, so catch it only to report it.
+    +code("Conditional statements and failure · PHP")
+      :esc
+        use F4\DB;
+        use F4\DBTransaction;
+        use F4\DB\Exception\DuplicateRecordException;
+
+        // move every task to another project, optionally disabling the old one
+        function moveTasks(string $fromCode, string $toCode, bool $disableSource): array
+        {
+            $statements = [
+                DB::update('task')
+                    ->set(['projectUUID' => DB::select('projectUUID')->from('project')->where(['code' => $toCode])])
+                    ->where(['projectUUID' => DB::select('projectUUID')->from('project')->where(['code' => $fromCode])])
+                    ->returning('title'),
+            ];
+            if ($disableSource) {
+                $statements[] = DB::update('project')->set(['enabled' => false])->where(['code' => $fromCode]);
+            }
+            $results = DBTransaction::add($statements)->commit();
+
+            return array_column($results[0], 'title');
+        }
+
+        moveTasks('ALPHA', 'DELTA', disableSource: true);
+        // ['Open', 'Private', 'Review'], and ALPHA is disabled
+
+        // Ada twice: the second member row fails, and the project is not created either
+        try {
+            createProjectWithMembers($epsilonUUID, 'EPSILON', $accountA, [$adaUUID, $adaUUID]);
+        } catch (DuplicateRecordException) {
+            // report it; there is nothing to undo
+        }
+        // SELECT COUNT(*) FROM "project" WHERE "code" = 'EPSILON': 0
+    +code("Generated SQL")
+      :esc
+        BEGIN
+        UPDATE "task" SET "projectUUID" = (SELECT "projectUUID" FROM "project" WHERE "code" = $1)
+        WHERE "projectUUID" = (SELECT "projectUUID" FROM "project" WHERE "code" = $2)
+        RETURNING "title"
+        UPDATE "project" SET "enabled" = $1 WHERE "code" = $2
+        COMMIT
+    ul
+      li <code>$results[0]</code> is the first statement added, whatever was added after it.
+      li PHP can't act between the statements of one transaction, because they run together at <code>commit()</code>. Put such decisions into SQL instead: conditions, subqueries, <code>onConflict()</code>.
+      li A <code>try</code>/<code>catch</code> just to roll back is unnecessary. <code>commit()</code> has done it.
+      li If the <code>ROLLBACK</code> itself fails, <code>commit()</code> throws <code>RollbackFailedException</code>, with the original error as its previous exception, and discards the connection. Report it; don't retry the same transaction.
+      li <code>new DBTransaction(adapter: $reports)</code> runs a transaction on another connection, as the <a href="../connections/">connections recipe</a> shows.
+
+block references
+  li
+    a(href="https://github.com/f4php/db#subqueries-with--placeholder") Subqueries with the {#::#} placeholder
+  li
+    a(href="../../#api") DB API reference
