@@ -129,7 +129,7 @@ block content
         WHERE "isPublic" = $1 AND ("createdAt", "taskUUID") > ($2, $3)
         ORDER BY "createdAt", "taskUUID" LIMIT 2
     ul
-      li The row comparison is the only SQL written by hand here: the array form has no <code>&gt;</code> yet. It compares <code>createdAt</code> first, and <code>taskUUID</code> only when the times are equal, so rows created at the same moment are neither skipped nor repeated.
+      li The row comparison is SQL with two placeholders, the way DB writes any comparison beyond equality. It compares <code>createdAt</code> first, and <code>taskUUID</code> only when the times are equal, so rows created at the same moment are neither skipped nor repeated.
       li The cursor, the comparison and <code>orderBy()</code> list the same columns in the same order and direction. For newest first, use <code>&lt;</code> and <code>DESC</code> on both columns.
       li An index on <code>("createdAt", "taskUUID")</code> lets each page start where the last one ended.
       li Send the cursor to the client as an opaque token, for example base64-encoded JSON of those two values.

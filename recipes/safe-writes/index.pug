@@ -64,7 +64,7 @@ block content
         INSERT INTO "project_member" ("projectUUID", "managerUUID") VALUES ($1, $2), ($3, $4)
     ul
       li The condition on <code>completed</code> makes the update a compare-and-set: of two concurrent requests, exactly one gets a row back.
-      li Counters and balances need the new value computed from the old one (<code>"total" + 1</code>), which <code>set()</code> has no array form for yet. Never read the value and write back the sum.
+      li Counters and balances compute the new value from the old one, in SQL with a placeholder: <code>'"total" = "total" + {#}' => $amount</code> in <code>set()</code>. Never read the value and write back the sum.
       li An empty list in <code>values()</code> is an error, hence the guard. One statement for many rows beats one per row; for tens of thousands, use PostgreSQL <code>COPY</code>.
       li Pick the columns of a write explicitly. Passing a request array to <code>values()</code> or <code>set()</code> turns its keys into column names, which are SQL.
   +section("advanced")

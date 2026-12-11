@@ -74,7 +74,7 @@ block content
       li The filter on <code>t.completed</code> is in <code>on()</code>, so projects without open tasks keep their row. In <code>where()</code> it would remove them before grouping.
       li <code>where()</code> filters rows before grouping, <code>having()</code> filters groups after it. The value in <code>having()</code> is bound, like any condition.
       li <code>orderBy()</code> can sort by the output alias <code>open</code>.
-      li Aggregates are the one part of these queries the builder can't write for you yet, so keep each to a short expression with an alias, such as <code>COUNT(*) AS "tasks"</code>. For sums, averages or per-period reports, start from the same shape.
+      li Aggregates are SQL expressions: keep each short and give it an alias, such as <code>COUNT(*) AS "tasks"</code>. Sums, averages and per-period reports take the same shape.
 
 block references
   li
