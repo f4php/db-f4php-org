@@ -29,31 +29,31 @@
   },
   {
     "slug": "grouping",
-    "title": "Count and sum per group with groupBy() and having()",
+    "title": "Count per group with groupBy() and having()",
     "topic": "Lists",
-    "description": "Count rows per group, keep groups with no rows and filter groups with having(), then return several aggregates from one query.",
-    "keywords": "groupBy group by having count sum avg aggregate FILTER COALESCE numeric dashboard statistics per day date_trunc leftJoin"
+    "description": "Count rows per group, then keep groups with no rows and filter groups with having().",
+    "keywords": "groupBy group by having count aggregate dashboard statistics per project leftJoin COUNT"
   },
   {
     "slug": "related-records",
     "title": "Load child rows without a query per parent",
     "topic": "Lists",
-    "description": "Load parents and their children in two queries, build a JSON list per row in one query, then embed whole rows and conceal what they shouldn’t show.",
-    "keywords": "N+1 related records children one-to-many IN array_column grouping jsonb_agg jsonb_build_object to_jsonb leftJoinLateral lateral nested JSON concealing"
+    "description": "Load parents and their children in two queries, add one value per parent with a builder as a column, then one row per parent with a lateral join.",
+    "keywords": "N+1 related records children one-to-many IN array_column grouping subquery column leftJoinLateral crossJoinLateral lateral latest first Relentity Many::of"
   },
   {
     "slug": "subqueries",
-    "title": "Compose queries with placeholders",
-    "topic": "Placeholders",
-    "description": "Bind a value, a list and a subquery, put a builder wherever SQL takes a value or a table, then name parameterized SQL of your own with Fragment.",
-    "keywords": "placeholder {#} {#,...#} {#::#} subquery IN EXISTS ANY derived table with CTE lateral leftJoinLateral select list Fragment parameterized expression reuse"
+    "title": "Compose queries from builders",
+    "topic": "Subqueries",
+    "description": "Put a builder where a value goes, name one as a column, a table or a common table expression, then write IN and EXISTS where the array forms end.",
+    "keywords": "subquery builder value column derived table from with CTE common table expression lateral matching IN EXISTS NOT EXISTS {#::#} placeholder correlated"
   },
   {
     "slug": "safe-writes",
-    "title": "Write safely: computed values, duplicates and get or create",
+    "title": "Write safely: current state, duplicates and get or create",
     "topic": "Writes",
-    "description": "Let SQL compute the new value, handle duplicates without checking first, then insert or update in one statement, and get or create a row.",
-    "keywords": "insert update counter increment toggle race condition values list DuplicateRecordException unique constraint onConflict doNothing doUpdateSet excluded upsert doSelect get or create doSelectForUpdate"
+    "description": "Write from the current state instead of a value read earlier, handle duplicates without checking first, then insert or update in one statement, and get or create a row.",
+    "keywords": "insert update compare and set race condition lost update values list subquery DuplicateRecordException unique constraint onConflict doNothing doUpdateSet upsert doSelect get or create doSelectForUpdate"
   },
   {
     "slug": "transactions",

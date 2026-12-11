@@ -33,12 +33,12 @@ block content
         // ['code' => 'GAMMA', 'enabled' => true]
 
         // the first column of the first row, or null
-        $enabled = DB::select('COUNT(*)')
+        $managerUUID = DB::select('managerUUID')
             ->from('project')
-            ->where(['enabled' => true])
+            ->where(['code' => 'ALPHA'])
             ->asValue();
-        // 2
-    p <code>asTable()</code> suits lists, <code>asRow()</code> a lookup by key, and <code>asValue()</code> a count or a single column. Results are plain PHP arrays and scalars, already typed by the PostgreSQL adapter: <code>enabled</code> is a <code>bool</code>, and the count an <code>int</code>.
+        // '1000…0001'
+    p <code>asTable()</code> suits lists, <code>asRow()</code> a lookup by key, and <code>asValue()</code> a single column of a single row. Results are plain PHP arrays and scalars, already typed by the PostgreSQL adapter: <code>enabled</code> is a <code>bool</code>.
   +section("advanced")
     p A write ends with <code>commit()</code>, which runs the statement and returns its rows. Without <code>returning()</code> there are none, so it returns an empty array. With <code>returning()</code>, the read tails work on writes too.
     +code("Write · PHP")
@@ -95,14 +95,14 @@ block content
             ->from('project')
             ->where([
                 'enabled' => true,
-                '"code" LIKE {#}' => 'A%',
+                'code' => ['ALPHA', 'BETA'],
             ]);
 
         $statement = $query->getPreparedStatement();
         $statement->query;
-        // SELECT "code" FROM "project" WHERE "enabled" = $1 AND "code" LIKE $2
+        // SELECT "code" FROM "project" WHERE "enabled" = $1 AND "code" IN ($2,$3)
         $statement->parameters;
-        // [true, 'A%']
+        // [true, 'ALPHA', 'BETA']
     p <code>getPreparedStatement()</code> never connects, so a unit test can assert the SQL and parameters a function builds, with no test database and no mocks.
     p <code>asSQL()</code> returns the SQL with the values written in, for reading and logging. It runs nothing, but with the PostgreSQL adapter it needs a connection, because PostgreSQL escapes the values. Without one, it throws.
     +code("With a connection · PHP")

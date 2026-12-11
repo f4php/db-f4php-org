@@ -32,10 +32,12 @@ block content
     p Plain names such as <code>code</code> or <code>p.code</code> are quoted for you, and values in conditions and writes are bound parameters. A number given to <code>limit()</code> is written into the SQL, as <code>LIMIT 10</code> above shows. Aliases are written the SQL way, with a space:
     +code("Join · PHP")
       :esc
+        use F4\DB\OnConditionCollection as matching;
+
         $projects = DB::select(['p.code', 'm.name manager'])
             ->from('project p')
             ->leftJoin('manager m')
-            ->on(['"m"."managerUUID" = "p"."managerUUID"'])
+            ->on(matching::of('m.managerUUID', 'p.managerUUID'))
             ->orderBy('p.code')
             ->asTable();
         // [['code' => 'ALPHA', 'manager' => 'Ada'],
@@ -48,14 +50,13 @@ block content
         LEFT JOIN "manager" AS "m" ON "m"."managerUUID" = "p"."managerUUID"
         ORDER BY "p"."code"
     ul
-      li A string that isn't a plain name, such as the join condition above, is SQL and goes into the statement as written. Quote camelCase columns in it yourself.
+      li <code>matching::of()</code> compares two columns. An array such as <code>on(['m.managerUUID' => 'p.managerUUID'])</code> would compare the column with that text, because array values are always bound data.
       li Nothing runs until the last call, the tail method. <code>asTable()</code> returns every row as an array. See <a href="../tail-methods/">End a statement with the right tail method</a>.
   +section("advanced")
     p Writes follow SQL too: <code>insert()->into()->values()</code>, <code>update()->set()->where()</code> and <code>delete()->from()->where()</code>. A write without a result ends with <code>commit()</code>.
     +code("Write · PHP")
       :esc
         use F4\DB;
-        use F4\DB\Fragment;
 
         DB::insert()
             ->into('task')
@@ -63,7 +64,7 @@ block content
                 'taskUUID' => $taskUUID,
                 'projectUUID' => $projectUUID,
                 'title' => 'Write docs',
-                'createdAt' => new Fragment('now()'),
+                'createdAt' => new DateTimeImmutable(),
                 'completed' => false,
                 'isPublic' => true,
             ])
@@ -72,7 +73,7 @@ block content
         DB::update('task')
             ->set([
                 'completed' => true,
-                '"title" = "title" || {#}' => ' (done)',
+                'title' => 'Write docs, done',
             ])
             ->where(['taskUUID' => $taskUUID])
             ->commit();
@@ -84,14 +85,13 @@ block content
     +code("Generated SQL")
       :esc
         INSERT INTO "task" ("taskUUID", "projectUUID", "title", "createdAt", "completed", "isPublic")
-        VALUES ($1, $2, $3, now(), $4, $5)
+        VALUES ($1, $2, $3, $4, $5, $6)
 
-        UPDATE "task" SET "completed" = $1, "title" = "title" || $2 WHERE "taskUUID" = $3
+        UPDATE "task" SET "completed" = $1, "title" = $2 WHERE "taskUUID" = $3
 
         DELETE FROM "task" WHERE "taskUUID" = $1
     ul
-      li <code>new Fragment('now()')</code> puts SQL where a value would go. A plain string would be bound as the text <code>'now()'</code>.
-      li A key with a <code>{#}</code> placeholder is an SQL expression, and its value is bound in place of the placeholder. The same works in <code>set()</code>, <code>where()</code>, <code>select()</code> and <code>orderBy()</code>.
+      li Every value is bound, including the <code>DateTimeImmutable</code>. Keys are column names, so pick them in code; never pass a request array to <code>values()</code> or <code>set()</code>.
       li <code>update()</code> and <code>delete()</code> change every row that matches. Narrow them with <code>where()</code>, for example by the primary key.
   +section("sophisticated")
     p <code>returning()</code> adds <code>RETURNING</code>, so a write returns the rows it changed. <code>onConflict()</code> with <code>doNothing()</code> or <code>doUpdateSet()</code> writes <code>ON CONFLICT</code>. A list of rows inserts them in one statement.

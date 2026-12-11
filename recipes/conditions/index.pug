@@ -13,59 +13,50 @@ block prerequisites
 
 block content
   +section("basic")
-    p <code>where()</code> takes an array, and joins its conditions with <code>AND</code>. A column as the key compares it with the value: <code>=</code> for a value, <code>IN</code> for a list, <code>IS NULL</code> for <code>null</code>. Any other key is an SQL expression, with a placeholder for its value.
+    p <code>where()</code> takes an array, and joins its conditions with <code>AND</code>. A column as the key compares it with the value: <code>=</code> for a value, <code>IN</code> for a list, <code>IS NULL</code> for <code>null</code>. <code>none::of()</code> negates conditions.
     +code("Conditions · PHP")
       :esc
         use F4\DB;
+        use F4\DB\NoneConditionCollection as none;
 
         $projects = DB::select(['code'])
             ->from('project')
             ->where([
-                'enabled' => true,                    // "enabled" = $1
-                'managerUUID' => null,                // "managerUUID" IS NULL
+                'enabled' => true,                       // "enabled" = $1
+                'managerUUID' => null,                   // "managerUUID" IS NULL
                 'accountUUID' => [$accountA, $accountB], // "accountUUID" IN ($2,$3)
-                '"code" <> {#}' => 'BETA',            // "code" <> $4
+                none::of(['code' => 'BETA']),            // NOT ("code" = $4)
             ])
             ->asTable();
         // [['code' => 'GAMMA']]
-
-        // an expression with several placeholders takes a list of values
-        $tasks = DB::select(['title'])
-            ->from('task')
-            ->where(['"createdAt" BETWEEN {#} AND {#}' => ['2026-01-01', '2026-01-02T23:59:59Z']])
-            ->where(['completed' => false])
-            ->asTable();
-        // [['title' => 'Open']]
     +code("Generated SQL")
       :esc
         SELECT "code" FROM "project"
         WHERE "enabled" = $1 AND "managerUUID" IS NULL
-          AND "accountUUID" IN ($2,$3) AND "code" <> $4
-
-        SELECT "title" FROM "task"
-        WHERE "createdAt" BETWEEN $1 AND $2 AND "completed" = $3
+          AND "accountUUID" IN ($2,$3) AND NOT ("code" = $4)
     ul
       li A second <code>where()</code> adds its conditions to the same <code>WHERE</code> with <code>AND</code>. That makes optional filters a matter of plain <code>if</code> statements.
       li Clauses are written in the order you call them, as SQL orders them. Call <code>where()</code> before <code>orderBy()</code>, as you would write <code>WHERE</code> before <code>ORDER BY</code>.
-      li Values in a condition are always bound. Never put input into a key: a key is SQL.
+      li Values in a condition are always bound. Keys are column names, so never build one from input.
+      li Ranges and text search (<code>&gt;=</code>, <code>&lt;</code>, <code>ILIKE</code>) have no array form yet. Until they do, write only the operator as SQL, with a placeholder for the value: <code>'"createdAt" &gt;= {#}' => $since</code>.
     +code("Optional filters · PHP")
       :esc
-        function tasks(?bool $completed, ?string $search): array
+        function tasks(?bool $completed, ?bool $isPublic): array
         {
             $query = DB::select(['title'])->from('task');
             if ($completed !== null) {
                 $query->where(['completed' => $completed]);
             }
-            if ($search !== null) {
-                $query->where(['"title" ILIKE {#}' => "%{$search}%"]);
+            if ($isPublic !== null) {
+                $query->where(['isPublic' => $isPublic]);
             }
-            return $query->orderBy('createdAt')->asTable();
+            return $query->orderBy('createdAt', 'taskUUID')->asTable();
         }
 
-        tasks(false, 'rev');
+        tasks(true, true);
         // SELECT "title" FROM "task"
-        // WHERE "completed" = $1 AND "title" ILIKE $2 ORDER BY "createdAt"
-        // [['title' => 'Review']]
+        // WHERE "completed" = $1 AND "isPublic" = $2 ORDER BY "createdAt", "taskUUID"
+        // [['title' => 'Hidden project']]
   +section("advanced")
     p <code>any::of()</code> joins its conditions with <code>OR</code>, <code>all::of()</code> with <code>AND</code>, and <code>none::of()</code> negates an <code>OR</code>. They are short aliases for the condition collections, and nest inside each other and inside <code>where()</code>.
     +code("Groups · PHP")
@@ -116,7 +107,7 @@ block content
         WHERE NOT ("completed" = $1 OR "isPublic" = $2)
     ul
       li Every condition inside <code>any::of()</code> is an alternative, including each entry of an array. To require two things in one alternative, wrap them in <code>all::of()</code>, as above.
-      li A group is parenthesized for you. An expression key that contains <code>OR</code> is not, so write its parentheses yourself, or use <code>any::of()</code>.
+      li A group is parenthesized for you, so <code>any::of()</code> inside <code>where()</code> can't change the meaning of the conditions around it.
       li The aliases are plain <code>use … as</code> imports, so the names are yours to choose. These are the ones the f4php documentation uses.
   +section("sophisticated")
     p Joins are written as in SQL: <code>join()</code>, <code>leftJoin()</code> and the other join types, followed by <code>on()</code> or <code>using()</code>. <code>on()</code> takes the same conditions as <code>where()</code>. To compare a column with another column, use <code>matching::of()</code>, because an array value is always bound data.
@@ -141,14 +132,14 @@ block content
         //  ['code' => 'BETA', 'title' => null],
         //  ['code' => 'GAMMA', 'title' => null]]
 
-        // members of public projects, and every membership of a manager named G…
+        // members of public projects, and every membership of Grace
         $rows = DB::select(['p.code', 'm.name'])
             ->from('project p')
             ->join('project_member pm')->using('projectUUID')
             ->join('manager m')->on(matching::of('m.managerUUID', 'pm.managerUUID'))
             ->where(any::of([
                 'p.isPublic' => true,
-                '"m"."name" ILIKE {#}' => 'g%',
+                'm.name' => 'Grace',
             ]))
             ->orderBy('p.code', 'm.name')
             ->asTable();
@@ -167,13 +158,12 @@ block content
         FROM "project" AS "p"
         JOIN "project_member" AS "pm" USING ("projectUUID")
         JOIN "manager" AS "m" ON "m"."managerUUID" = "pm"."managerUUID"
-        WHERE ("p"."isPublic" = $1 OR "m"."name" ILIKE $2)
+        WHERE ("p"."isPublic" = $1 OR "m"."name" = $2)
         ORDER BY "p"."code", "m"."name"
     ul
       li <code>on(['t.projectUUID' => 'p.projectUUID'])</code> would compare the column with the text <code>'p.projectUUID'</code>. <code>matching::of()</code> accepts only column names, never SQL or values, so it can't be misread.
       li <code>matching::of(['a.x' => 'b.x', 'a.y' => 'b.y'])</code> compares several pairs at once.
       li The filter on <code>t.completed</code> sits in <code>on()</code>, so a project without open tasks keeps its row, with <code>null</code> for the task. The same condition in <code>where()</code> would drop BETA and GAMMA. That is SQL's rule, and the builder doesn't change it.
-      li <code>groupBy()</code> and <code>having()</code> work the same way: <code>->groupBy('p.code')->having(['count(*) >= {#}' => 2])</code>.
 
 block references
   li

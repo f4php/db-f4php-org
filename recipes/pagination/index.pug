@@ -98,7 +98,6 @@ block content
     ul
       li An empty conditions array writes no <code>WHERE</code> at all, so a form with no filters needs no special case.
       li Each sort keeps a unique column last, in the same direction as the rest.
-      li Case-insensitive search is one more condition: <code>$conditions['"title" ILIKE {#}'] = "%{$search}%"</code>. The value is bound; only the key is SQL.
   +section("sophisticated")
     p <code>OFFSET</code> makes PostgreSQL read and skip every row before the page, and rows added while someone scrolls shift the pages, so items repeat or vanish. A cursor continues after the last row seen instead. Use it for deep pages of large tables, or a feed with "load more". It gives no total and no jump to page N, so an ordinary admin list doesn't need it.
     +code("Cursor · PHP")
@@ -130,7 +129,7 @@ block content
         WHERE "isPublic" = $1 AND ("createdAt", "taskUUID") > ($2, $3)
         ORDER BY "createdAt", "taskUUID" LIMIT 2
     ul
-      li The row comparison compares <code>createdAt</code> first, and <code>taskUUID</code> only when the times are equal, so rows created at the same moment are neither skipped nor repeated.
+      li The row comparison is the only SQL written by hand here: the array form has no <code>&gt;</code> yet. It compares <code>createdAt</code> first, and <code>taskUUID</code> only when the times are equal, so rows created at the same moment are neither skipped nor repeated.
       li The cursor, the comparison and <code>orderBy()</code> list the same columns in the same order and direction. For newest first, use <code>&lt;</code> and <code>DESC</code> on both columns.
       li An index on <code>("createdAt", "taskUUID")</code> lets each page start where the last one ended.
       li Send the cursor to the client as an opaque token, for example base64-encoded JSON of those two values.

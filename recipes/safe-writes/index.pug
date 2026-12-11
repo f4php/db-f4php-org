@@ -3,7 +3,7 @@ extends /templates/layouts/recipe.pug
 block vars
   -
     var sections = [
-      {"id": "basic", "level": "Basic", "title": "Let SQL compute the new value"},
+      {"id": "basic", "level": "Basic", "title": "Write from the current state, not from a value read earlier"},
       {"id": "advanced", "level": "Advanced", "title": "Handle duplicates without checking first"},
       {"id": "sophisticated", "level": "Sophisticated", "title": "Insert or update, and get or create"},
     ]
@@ -13,19 +13,18 @@ block prerequisites
 
 block content
   +section("basic")
-    p A write that depends on the current data should say so in SQL, so the database computes the value in the same statement. Reading a value, changing it in PHP and writing it back loses updates when two requests do it at once.
+    p Reading a row, deciding in PHP and writing it back loses updates when two requests do it at once. Put the decision into the write itself: a condition on the current state, or a subquery for a value from another table. The database then checks and writes in one statement.
     +code("Values from SQL · PHP")
       :esc
         use F4\DB;
-        use F4\DB\Fragment;
 
-        // flip a task, and get its new state
+        // complete a task, only if it is still open; true when this call did it
         $completed = DB::update('task')
-            ->set(['"completed" = NOT "completed"'])
-            ->where(['taskUUID' => $openUUID])
-            ->returning('completed')
-            ->asValue();
-        // true: "Open" was not completed
+            ->set(['completed' => true])
+            ->where(['taskUUID' => $openUUID, 'completed' => false])
+            ->returning('taskUUID')
+            ->asValue() !== null;
+        // true; a second call, or a concurrent one, gets false
 
         // a value from another table: a builder becomes a subquery
         DB::insert()
@@ -34,7 +33,7 @@ block content
                 'taskUUID' => $taskUUID,
                 'projectUUID' => DB::select('projectUUID')->from('project')->where(['code' => 'BETA']),
                 'title' => 'Plan',
-                'createdAt' => new Fragment('now()'),
+                'createdAt' => new DateTimeImmutable(),
                 'completed' => false,
                 'isPublic' => false,
             ])
@@ -56,15 +55,16 @@ block content
         addMembers($betaUUID, [$adaUUID, $graceUUID]);
     +code("Generated SQL")
       :esc
-        UPDATE "task" SET "completed" = NOT "completed"
-        WHERE "taskUUID" = $1 RETURNING "completed"
+        UPDATE "task" SET "completed" = $1
+        WHERE "taskUUID" = $2 AND "completed" = $3 RETURNING "taskUUID"
 
         INSERT INTO "task" ("taskUUID", "projectUUID", "title", "createdAt", "completed", "isPublic")
-        VALUES ($1, (SELECT "projectUUID" FROM "project" WHERE "code" = $2), $3, now(), $4, $5)
+        VALUES ($1, (SELECT "projectUUID" FROM "project" WHERE "code" = $2), $3, $4, $5, $6)
 
         INSERT INTO "project_member" ("projectUUID", "managerUUID") VALUES ($1, $2), ($3, $4)
     ul
-      li The same goes for counters and balances: <code>'"total" = "total" + {#}' => $amount</code> in <code>set()</code>, never a value read a moment earlier.
+      li The condition on <code>completed</code> makes the update a compare-and-set: of two concurrent requests, exactly one gets a row back.
+      li Counters and balances need the new value computed from the old one (<code>"total" + 1</code>), which <code>set()</code> has no array form for yet. Never read the value and write back the sum.
       li An empty list in <code>values()</code> is an error, hence the guard. One statement for many rows beats one per row; for tens of thousands, use PostgreSQL <code>COPY</code>.
       li Pick the columns of a write explicitly. Passing a request array to <code>values()</code> or <code>set()</code> turns its keys into column names, which are SQL.
   +section("advanced")
@@ -124,7 +124,7 @@ block content
       li Catch the specific exception, and only where you can say something useful about it. Other errors keep propagating.
       li The same applies to updates and deletes: <code>returning()</code> says whether a row matched, so they need no <code>SELECT</code> first either.
   +section("sophisticated")
-    p An upsert inserts a row, or updates the one that is already there, in one atomic statement. <code>doUpdateSet()</code> takes what <code>set()</code> takes; <code>"excluded"</code> is PostgreSQL's name for the row that was not inserted. On PostgreSQL 19, <code>doSelect()</code> returns the existing row unchanged: get or create, without writing.
+    p An upsert inserts a row, or updates the one that is already there, in one atomic statement. <code>doUpdateSet()</code> takes what <code>set()</code> takes. On PostgreSQL 19, <code>doSelect()</code> returns the existing row unchanged: get or create, without writing.
     +code("Upsert and get or create · PHP")
       :esc
         use F4\DB;
@@ -142,7 +142,7 @@ block content
                     'isPublic' => $isPublic,
                 ])
                 ->onConflict('code')
-                ->doUpdateSet(['"isPublic" = "excluded"."isPublic"'])
+                ->doUpdateSet(['isPublic' => $isPublic])
                 ->returning('projectUUID')
                 ->asValue();
         }
@@ -171,7 +171,7 @@ block content
       :esc
         INSERT INTO "project" ("projectUUID", "accountUUID", "code", "enabled", "isPublic")
         VALUES ($1, $2, $3, $4, $5)
-        ON CONFLICT ("code") DO UPDATE SET "isPublic" = "excluded"."isPublic"
+        ON CONFLICT ("code") DO UPDATE SET "isPublic" = $6
         RETURNING "projectUUID"
 
         INSERT INTO "project" ("projectUUID", "accountUUID", "code", "enabled", "isPublic")
@@ -179,7 +179,7 @@ block content
         ON CONFLICT ("code") DO SELECT
         RETURNING "projectUUID"
     ul
-      li <code>doUpdateSet()</code> changes only the columns it names. The values of the insert apply to a new row only.
+      li <code>doUpdateSet()</code> changes only the columns it names, with values bound again. The values of the insert apply to a new row only.
       li <code>doSelect()</code> requires <code>returning()</code>. It does not write the row or fire update triggers, so it replaces the old trick of a no-op <code>DO UPDATE</code> just to get the row back.
       li To change the existing row afterwards in the same transaction, lock it with <code>doSelectForUpdate()</code>; <code>doSelectForNoKeyUpdate()</code>, <code>doSelectForShare()</code> and <code>doSelectForKeyShare()</code> take weaker locks.
       li Keep one function per kind of write. A generic <code>save(array $data)</code> that guesses between insert and update hides which columns and conditions each write uses.

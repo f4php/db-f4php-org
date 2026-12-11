@@ -5,7 +5,6 @@ block vars
     var sections = [
       {"id": "basic", "level": "Basic", "title": "Count rows per group"},
       {"id": "advanced", "level": "Advanced", "title": "Keep groups with no rows, and filter groups with having()"},
-      {"id": "sophisticated", "level": "Sophisticated", "title": "Several aggregates in one query"},
     ]
 
 block prerequisites
@@ -13,7 +12,7 @@ block prerequisites
 
 block content
   +section("basic")
-    p An aggregate is an SQL expression in <code>select()</code>. Give it an alias with <code>AS</code>, so its key in the result is known, and name the grouping columns in <code>groupBy()</code>. <code>array_column()</code> turns the rows into a map.
+    p Name the grouping columns in <code>groupBy()</code>. The aggregate itself is a short SQL expression in <code>select()</code>, with an alias written inside the string, so its key in the result is known. <code>array_column()</code> turns the rows into a map.
     +code("Count per group · PHP")
       :esc
         use F4\DB;
@@ -75,54 +74,7 @@ block content
       li The filter on <code>t.completed</code> is in <code>on()</code>, so projects without open tasks keep their row. In <code>where()</code> it would remove them before grouping.
       li <code>where()</code> filters rows before grouping, <code>having()</code> filters groups after it. The value in <code>having()</code> is bound, like any condition.
       li <code>orderBy()</code> can sort by the output alias <code>open</code>.
-  +section("sophisticated")
-    p One query can return several aggregates per group. <code>FILTER (WHERE …)</code> counts only some rows, so two counts need no second query. Grouping by an expression works through its alias.
-    +code("Several aggregates · PHP")
-      :esc
-        use F4\DB;
-        use F4\DB\OnConditionCollection as matching;
-
-        $rows = DB::select([
-                'p.code',
-                'COUNT("t"."taskUUID") FILTER (WHERE "t"."completed") AS "done"',
-                'COUNT("t"."taskUUID") FILTER (WHERE NOT "t"."completed") AS "open"',
-                'round(100.0 * AVG("t"."completed"::int), 1) AS "percentDone"',
-            ])
-            ->from('project p')
-            ->leftJoin('task t')->on(matching::of('t.projectUUID', 'p.projectUUID'))
-            ->groupBy('p.code')
-            ->orderBy('p.code')
-            ->asTable();
-        // [['code' => 'ALPHA', 'done' => 1, 'open' => 2, 'percentDone' => '33.3'],
-        //  ['code' => 'BETA', 'done' => 0, 'open' => 0, 'percentDone' => null],
-        //  ['code' => 'GAMMA', 'done' => 1, 'open' => 0, 'percentDone' => '100.0']]
-
-        // tasks per day
-        $perDay = DB::select(['"createdAt"::date AS "day"', 'COUNT(*) AS "tasks"'])
-            ->from('task')
-            ->groupBy('day')
-            ->orderBy('day')
-            ->asTable();
-        // [['day' => '2026-01-01', 'tasks' => 2], ['day' => '2026-01-02', 'tasks' => 1],
-        //  ['day' => '2026-01-03', 'tasks' => 1]]
-    +code("Generated SQL")
-      :esc
-        SELECT "p"."code",
-          COUNT("t"."taskUUID") FILTER (WHERE "t"."completed") AS "done",
-          COUNT("t"."taskUUID") FILTER (WHERE NOT "t"."completed") AS "open",
-          round(100.0 * AVG("t"."completed"::int), 1) AS "percentDone"
-        FROM "project" AS "p"
-        LEFT JOIN "task" AS "t" ON "t"."projectUUID" = "p"."projectUUID"
-        GROUP BY ("p"."code") ORDER BY "p"."code"
-
-        SELECT "createdAt"::date AS "day", COUNT(*) AS "tasks"
-        FROM "task" GROUP BY ("day") ORDER BY "day"
-    ul
-      li <code>AVG()</code> and <code>round()</code> return <code>numeric</code>, which arrives as a string to keep its precision. Cast in PHP, or in SQL with <code>::float8</code>, when a float will do.
-      li Every aggregate except <code>COUNT()</code> is <code>null</code> over no rows, as for BETA. <code>COALESCE(…, 0)</code> turns that into a zero.
-      li An alias in <code>select()</code> is written inside the string, as <code>… AS "day"</code>. A string value under an array key is bound as data, not SQL.
-      li <code>::date</code> takes the day in the session's time zone. <code>date_trunc('month', "createdAt")</code> groups by month the same way.
-      li A function that returns an array is enough for a dashboard query. Add a report class when several reports share real logic, not before.
+      li Aggregates are the one part of these queries the builder can't write for you yet, so keep each to a short expression with an alias, such as <code>COUNT(*) AS "tasks"</code>. For sums, averages or per-period reports, start from the same shape.
 
 block references
   li

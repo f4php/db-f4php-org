@@ -4,11 +4,11 @@ include /templates/compare.pug
 
 block vars
   - var title = "DB | The PHP query builder you already know, if you know SQL"
-  - var description = "DB is a PHP query builder, PostgreSQL first, whose methods follow the SQL vocabulary. Three placeholders bind values and lists as parameters, and place whole subqueries anywhere in SQL, their parameters carried along and numbered for you."
+  - var description = "DB is a PHP query builder, PostgreSQL first, whose methods follow the SQL vocabulary. Conditions are arrays, every value is a bound parameter, and a builder goes wherever a value, a column or a table goes, its parameters carried along and numbered for you."
   - var current = 'overview'
   -
     var areas = [
-      {"id": "expression", "eyebrow": "Subqueries in an expression", "title": "Two subqueries with their own values, inside one expression"},
+      {"id": "expression", "eyebrow": "A subquery as a column", "title": "A correlated subquery with its own value, as one column of the result"},
     ]
   -
     var vocabulary = [
@@ -148,9 +148,9 @@ block main
         h1#homepage-title <span class="h1-small">Know SQL?</span> <span class="h1-big"><em>DB</em> speaks it</span>
         .hero-description
           p Every PHP method is named after the SQL it writes, and you chain them in the same order as the statement, so there’s no new vocabulary to learn on top of SQL.
-          p Three placeholders bind values and lists as parameters, and place whole subqueries anywhere in your SQL, with their parameters carried along.
+          p Conditions are PHP arrays, values are always bound parameters, and another builder goes wherever a value, a column or a table goes, with its parameters carried along.
         .actions
-          a.button.button-primary(href="#placeholders") See the placeholders
+          a.button.button-primary(href="#compose") See how builders compose
           a.button(href="#recipes") Browse recipes
       .editor.editor-stack
         .editor-part
@@ -164,13 +164,12 @@ block main
 
                 $projects = DB::select(['p.code', 'm.name manager'])
                     ->from('project p')
+                    ->join('project_member pm')->using('projectUUID')
                     ->leftJoin('manager m')
                     ->on(matching::of('m.managerUUID', 'p.managerUUID'))
                     ->where([
                         'p.enabled' => true,
-                        '"p"."projectUUID" IN ({#::#})' => DB::select('projectUUID')
-                            ->from('project_member')
-                            ->where(['managerUUID' => $graceUUID]),
+                        'pm.managerUUID' => $graceUUID,
                     ])
                     ->orderBy('p.code')
                     ->asTable();
@@ -182,10 +181,9 @@ block main
               :esc
                 SELECT "p"."code", "m"."name" AS "manager"
                 FROM "project" AS "p"
+                JOIN "project_member" AS "pm" USING ("projectUUID")
                 LEFT JOIN "manager" AS "m" ON "m"."managerUUID" = "p"."managerUUID"
-                WHERE "p"."enabled" = $1
-                  AND "p"."projectUUID" IN (SELECT "projectUUID" FROM "project_member"
-                                            WHERE "managerUUID" = $2)
+                WHERE "p"."enabled" = $1 AND "pm"."managerUUID" = $2
                 ORDER BY "p"."code"
         .editor-part
           .code-bar
@@ -205,36 +203,36 @@ block main
         span.eyebrow Nothing new to learn
         h2#vocabulary-title The SQL dictionary, in PHP
         p Most query builders invent a vocabulary of their own, such as <code>whereColumn()</code>, <code>selectSub()</code> or <code>addSelect()</code>, and you learn it on top of SQL. DB follows SQL’s dictionary instead: a clause becomes a method of the same name, in camelCase, and a multi-word keyword becomes one method or a short chain.
-        p Conditions, expressions and aliases are SQL, written as you know them. Plain names such as <code>p.code</code> are quoted for you. If you can read the SQL, you can read the PHP.
+        p Names are written as in SQL, aliases included: <code>'project p'</code>, <code>'m.name manager'</code>, quoted for you. Conditions are arrays, so you rarely write SQL text at all. If you can read the SQL, you can read the PHP.
       ul.sql-map
         each pair in vocabulary
           li
             code.sql-keyword= pair[0]
             code= pair[1]
-    section.wrap.lower-section#placeholders(aria-labelledby="placeholders-title")
+    section.wrap.lower-section#compose(aria-labelledby="compose-title")
       div
         span.eyebrow The key idea
-        h2#placeholders-title Three placeholders
-        p Inside any SQL you write, a placeholder stands for something you pass along. Data passed as a value or a list becomes numbered parameters, never text in the SQL. Builder arguments that aren’t data, such as the <code>10</code> of <code>limit(10)</code>, are written into the SQL as they are.
-        p The third placeholder takes another builder. It is what lets you compose a statement from parts, each with its own values: a subquery in a condition, a column, a join or an expression, a common table expression, or a <code>Fragment</code> of SQL you named yourself.
+        h2#compose-title Builders compose
+        p A builder goes wherever SQL takes a value, a column or a table. It is written in place as a parenthesized subquery, and its own parameters join the statement’s, numbered in order however deep it is nested. You write no SQL to connect them.
+        p So a statement can be assembled from parts built in other functions, each with its own values, and every value still arrives as a bound parameter.
         .actions
-          a.button(href="recipes/subqueries/") Compose queries with placeholders
+          a.button(href="recipes/subqueries/") Compose queries from builders
       ul.placeholder-list
         li
-          code.placeholder {#}
-          b One value
-          span A scalar, <code>null</code> or a date, bound as one parameter.
-          code= "'\"code\" <> {#}' => 'BETA'"
+          code.placeholder value
+          b A builder as a value
+          span In a condition, an insert or an assignment. It means <code>=</code>, so it returns one value.
+          code= "'projectUUID' => DB::select('projectUUID')->from('project')->where(['code' => 'ALPHA'])"
         li
-          code.placeholder {#,...#}
-          b A list of values
-          span An array, bound as one parameter per element.
-          code= "'\"code\" IN ({#,...#})' => ['ALPHA', 'BETA']"
+          code.placeholder column
+          b A builder as a column
+          span Under the name the column should get. <code>matching::of()</code> ties it to the outer row.
+          code= "'manager' => DB::select('name')->from('manager m')->where([matching::of('m.managerUUID', 'p.managerUUID')])"
         li.is-key
-          code.placeholder {#::#}
-          b A whole query
-          span A builder or a <code>Fragment</code>. Its SQL is written in place, and its own parameters join the statement’s, renumbered in order, however deep it is nested.
-          code= "'\"projectUUID\" IN ({#::#})' => DB::select('projectUUID')->from('project_member')->where([…])"
+          code.placeholder table
+          b A builder as a table
+          span In <code>from()</code>, a join or <code>with()</code>, under its alias. A lateral join runs it once per outer row.
+          code= "->leftJoinLateral(['next' => DB::select(['title'])->from('task t')->where([…])->limit(1)])->on('true')"
     section.examples#examples(aria-labelledby="examples-title")
       .wrap
         header.examples-head
@@ -242,88 +240,84 @@ block main
           h2#examples-title The same query in DB, Laravel and Symfony
           p One task, written the way each library’s own documentation would write it. Snippets use Laravel 12’s query builder and Doctrine DBAL 4, the query builder of Symfony applications, and run against the <a href="examples/projects.sql" download>example schema</a>. All three return the same rows from one statement.
         +area("expression")
-          p A report lists the enabled projects of some accounts, each with the share of its open tasks among the tasks created since a date. The share is an SQL expression around two correlated subqueries, and each subquery needs the date as a parameter.
+          p A list shows the enabled projects of some accounts, each with its manager and the title of its latest open task. The task is a correlated subquery: it reads the outer project, and filters by a value of its own.
           .compare-grid
             +col("DB")
-              +code("Report · DB", "DB")
+              +code("List · DB", "DB")
                 :esc
-                  $tasks = DB::select('count(*)')
+                  $latestOpen = DB::select('title')
                       ->from('task t')
                       ->where([
-                          '"t"."projectUUID" = "p"."projectUUID"',
-                          '"t"."createdAt" >= {#}' => $since,
-                      ]);
-                  $open = (clone $tasks)
-                      ->where(['t.completed' => false]);
+                          matching::of('t.projectUUID', 'p.projectUUID'),
+                          't.completed' => false,
+                      ])
+                      ->orderBy(['t.createdAt' => 'DESC'])
+                      ->limit(1);
 
                   $projects = DB::select([
                           'p.code',
-                          'round(100.0 * ({#::#})
-                              / NULLIF(({#::#}), 0))::int AS "openPercent"'
-                              => [$open, $tasks],
+                          'm.name manager',
+                          'latestOpenTask' => $latestOpen,
                       ])
                       ->from('project p')
+                      ->leftJoin('manager m')
+                      ->on(matching::of('m.managerUUID', 'p.managerUUID'))
                       ->where([
                           'p.accountUUID' => $accounts,
                           'p.enabled' => true,
                       ])
                       ->orderBy('p.code')
                       ->asTable();
-                  // [['code' => 'ALPHA', 'openPercent' => 67],
-                  //  ['code' => 'GAMMA', 'openPercent' => 0]]
-              p.compare-note The expression is written as SQL, with a <code>{#::#}</code> for each subquery. Each subquery carries its own values: <code>$since</code> is bound twice, as <code>$1</code> and <code>$3</code>, and the accounts follow as <code>$4</code> and <code>$5</code>. Nothing is spliced or registered by hand.
+                  // [['code' => 'ALPHA', 'manager' => 'Ada', 'latestOpenTask' => 'Review'],
+                  //  ['code' => 'GAMMA', 'manager' => null, 'latestOpenTask' => null]]
+              p.compare-note No SQL text at all. The subquery is a column under the name it should get, and its <code>false</code> is bound as <code>$1</code>, ahead of the accounts and <code>true</code>. Methods are SQL clauses: <code>leftJoin()->on()</code>, <code>orderBy()</code>, <code>limit()</code>.
             +col("Laravel")
-              +code("Report · Laravel", "Laravel")
+              +code("List · Laravel", "Laravel")
                 :esc
-                  $tasks = fn () => DB::table('task as t')
-                      ->selectRaw('count(*)')
+                  $latestOpen = DB::table('task as t')
+                      ->select('t.title')
                       ->whereColumn('t.projectUUID', 'p.projectUUID')
-                      ->where('t.createdAt', '>=', $since);
-                  $open = $tasks()->where('t.completed', false);
-                  $all = $tasks();
+                      ->where('t.completed', false)
+                      ->orderByDesc('t.createdAt')
+                      ->limit(1);
 
                   $projects = DB::table('project as p')
-                      ->select('p.code')
-                      ->selectRaw(
-                          'round(100.0 * (' . $open->toSql() . ')
-                              / NULLIF((' . $all->toSql() . '), 0))::int
-                              AS "openPercent"',
-                          [...$open->getBindings(), ...$all->getBindings()],
-                      )
+                      ->select('p.code', 'm.name as manager')
+                      ->selectSub($latestOpen, 'latestOpenTask')
+                      ->leftJoin('manager as m',
+                          'm.managerUUID', '=', 'p.managerUUID')
                       ->whereIn('p.accountUUID', $accounts)
                       ->where('p.enabled', true)
                       ->orderBy('p.code')
                       ->get();
-              p.compare-note Laravel binds a subquery’s values when its own methods place it, but <code>selectSub()</code> can only alias a subquery, not wrap it in an expression. Inside <code>selectRaw()</code>, the SQL and its bindings are spliced by hand with <code>toSql()</code> and <code>getBindings()</code>, and must stay in the same order. Comparing columns takes <code>whereColumn()</code>, comparing values <code>where()</code>.
+              p.compare-note Laravel places a subquery column with its bindings too, through <code>selectSub()</code>. It takes a vocabulary of its own on top of SQL: <code>whereColumn()</code> to compare columns, <code>whereIn()</code> for a list, <code>orderByDesc()</code>, and a join condition split into three arguments.
             +col("Symfony")
-              +code("Report · Doctrine DBAL", "Symfony")
+              +code("List · Doctrine DBAL", "Symfony")
                 :esc
-                  $tasks = fn () => $conn->createQueryBuilder()
-                      ->select('count(*)')
+                  $latestOpen = $conn->createQueryBuilder()
+                      ->select('t.title')
                       ->from('task', 't')
                       ->where('t."projectUUID" = p."projectUUID"')
-                      ->andWhere('t."createdAt" >= :since');
-                  $open = $tasks()->andWhere('NOT t.completed');
-                  $all = $tasks();
+                      ->andWhere('NOT t.completed')
+                      ->orderBy('t."createdAt"', 'DESC')
+                      ->setMaxResults(1);
 
                   $projects = $conn->createQueryBuilder()
-                      ->select(
-                          'p.code',
-                          'round(100.0 * (' . $open->getSQL() . ')
-                              / NULLIF((' . $all->getSQL() . '), 0))::int
-                              AS "openPercent"',
-                      )
+                      ->select('p.code', 'm.name AS manager',
+                          '(' . $latestOpen->getSQL() . ')
+                              AS "latestOpenTask"')
                       ->from('project', 'p')
+                      ->leftJoin('p', 'manager', 'm',
+                          'm."managerUUID" = p."managerUUID"')
                       ->where('p."accountUUID" IN (:accounts)')
                       ->andWhere('p.enabled')
                       ->orderBy('p.code')
-                      ->setParameter('since', $since)
                       ->setParameter('accounts', $accounts,
                           ArrayParameterType::STRING)
                       ->executeQuery()
                       ->fetchAllAssociative();
-              p.compare-note Doctrine builders can store parameters too, but <code>getSQL()</code> returns only the SQL. Embedded in the outer expression, it leaves the subqueries’ bindings behind, so <code>:since</code> is set on the outer builder, which binds every parameter of the statement. Names of subqueries built in different places must not clash. Identifiers aren’t quoted, so each camelCase column is quoted by hand.
-          p.compare-verdict <strong>DB.</strong> All three return the same rows from one statement, and all three write the expression as SQL. The difference is the subqueries. In Laravel they become a raw string with a separate binding list, kept in step by hand. In Doctrine DBAL, embedding their <code>getSQL()</code> leaves their bindings behind, so the outer builder sets them all. In DB a subquery is a value like any other: placed with <code>{#::#}</code>, it brings its SQL and its parameters, so it can be built in another function, reused, or nested, and still be numbered correctly.
+              p.compare-note Conditions are SQL strings, and identifiers aren’t quoted, so each camelCase column is quoted by hand. The subquery is spliced in through <code>getSQL()</code>, which returns only its SQL: a parameter of its own would have to be set on the outer builder, so the filter is written as SQL instead.
+          p.compare-verdict <strong>DB.</strong> All three return the same rows from one statement. Laravel gets there with a vocabulary of its own, Doctrine DBAL with SQL strings and a spliced subquery. DB writes no SQL text: conditions are arrays, columns are compared with <code>matching::of()</code>, and the subquery is a builder placed under its column name, bringing its parameters along, so it could be built in another function and still be numbered correctly.
     section.recipe-band#recipes(aria-labelledby="recipes-title")
       .wrap.catalog
         nav.contents(aria-label="Recipe index")
