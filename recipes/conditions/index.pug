@@ -38,7 +38,7 @@ block content
       li A second <code>where()</code> adds its conditions to the same <code>WHERE</code> with <code>AND</code>. That makes optional filters a matter of plain <code>if</code> statements.
       li Clauses are written in the order you call them, as SQL orders them. Call <code>where()</code> before <code>orderBy()</code>, as you would write <code>WHERE</code> before <code>ORDER BY</code>.
       li Values in a condition are always bound. Keys are column names, so never build one from input.
-      li Ranges and text search (<code>&gt;=</code>, <code>&lt;</code>, <code>ILIKE</code>) are written as SQL with a placeholder for the value: <code>'"createdAt" &gt;= {#}' => $since</code>. The value is still bound.
+      li Ranges and text search (<code>&gt;=</code>, <code>&lt;</code>, <code>ILIKE</code>) are written as SQL with a placeholder for the value: <code>'"createdAt" &gt;= {#}' => '2026-01-01'</code>. The value is still bound. A single value must be a scalar, <code>null</code> or a builder, so a <code>DateTimeImmutable</code> goes in an <code>F4\DB\Fragment</code>, which binds it: <code>->where([new Fragment('"createdAt" &gt;= {#}', [$since])])</code>.
     +code("Optional filters · PHP")
       :esc
         function tasks(?bool $completed, ?bool $isPublic): array

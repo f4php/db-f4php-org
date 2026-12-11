@@ -9,7 +9,7 @@ block vars
     ]
 
 block prerequisites
-  | Use <code>composer require f4php/db</code>. The default connection comes from the <code>DB_*</code> constants of your <code>F4\Config</code> class, as the <a href="https://github.com/f4php/db#configuration">configuration reference</a> shows. The examples assume a second PostgreSQL database, <code>reports</code>, with a table <code>report (name text, total int)</code>.
+  | Use <code>composer require f4php/db</code>. The default connection comes from the <code>DB_*</code> constants of your <code>F4\Config</code> class, as the <a href="https://github.com/f4php/db#configuration">configuration reference</a> shows. The examples assume a second PostgreSQL database, <code>reports</code>, with a table <code>report (name text, total int)</code>. The SQLite example needs the <code>sqlite3</code> extension.
 
 block content
   +section("basic")
@@ -70,9 +70,12 @@ block content
         use F4\DB;
         use F4\DB\Adapter\{MysqlAdapter, SqliteAdapter};
 
-        // a local SQLite cache next to the PostgreSQL database
-        $cache = new SqliteAdapter('/var/cache/app/notes.sqlite');
+        // an in-memory SQLite cache next to the PostgreSQL database
+        $cache = new SqliteAdapter(':memory:');
 
+        DB::raw('CREATE TABLE note (id INTEGER PRIMARY KEY, body TEXT NOT NULL)')
+            ->useAdapter($cache)
+            ->commit();
         DB::insert()->into('note')->values(['body' => 'cached'])->useAdapter($cache)->commit();
 
         $notes = DB::select(['id', 'body'])
@@ -92,6 +95,7 @@ block content
         $query->getPreparedStatement(adapter: new MysqlAdapter())->query;
         // SELECT `code` FROM `project` AS `p` WHERE `p`.`enabled` = ?
     ul
+      li A <code>:memory:</code> database lives as long as its adapter's connection, so the table, the insert and the select share <code>$cache</code>. For a database that outlasts the request, pass the path of a file in a writable directory.
       li Plain names are quoted by the adapter that renders the query, so <code>p.enabled</code> becomes <code>"p"."enabled"</code> or <code>`p`.`enabled`</code>. SQL you write yourself stays as written, so quote it for the engine it runs on.
       li PostgreSQL is the first-class target. The SQLite and MySQL adapters connect, bind and fetch, but some builder methods write PostgreSQL syntax, such as <code>ON CONFLICT</code> for MySQL or lateral joins for SQLite. Check the SQL on the engine you use.
       li Set <code>DB_ADAPTER_CLASS</code> in <code>F4\Config</code> to change the engine for every query. <code>useAdapter()</code> is for the exceptions.

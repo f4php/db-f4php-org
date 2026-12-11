@@ -104,11 +104,11 @@ block content
         $statement->parameters;
         // [true, 'ALPHA', 'BETA']
     p <code>getPreparedStatement()</code> never connects, so a unit test can assert the SQL and parameters a function builds, with no test database and no mocks.
-    p <code>asSQL()</code> returns the SQL with the values written in, for reading and logging. It runs nothing, but with the PostgreSQL adapter it needs a connection, because PostgreSQL escapes the values. Without one, it throws.
+    p <code>asSQL()</code> returns the SQL with the values written in, for reading and logging. It runs nothing, but with the PostgreSQL adapter a query with parameters needs a connection, because PostgreSQL escapes the values. Without one, it throws. A query without parameters has nothing to escape, so it works offline.
     +code("With a connection · PHP")
       :esc
         $query->asSQL();
-        // SELECT "code" FROM "project" WHERE "enabled" = TRUE AND "code" LIKE 'A%'
+        // SELECT "code" FROM "project" WHERE "enabled" = TRUE AND "code" IN ('ALPHA','BETA')
     p Use <code>asSQL()</code> for people and <code>getPreparedStatement()</code> for tests. The tails always send the prepared statement.
 
 block references

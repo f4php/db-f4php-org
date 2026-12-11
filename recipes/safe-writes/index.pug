@@ -120,7 +120,7 @@ block content
         ON CONFLICT ("projectUUID", "managerUUID") DO NOTHING
         RETURNING "managerUUID"
     ul
-      li <code>onConflict()</code> names the columns of a unique constraint or primary key: what makes two rows "the same".
+      li <code>onConflict()</code> names the columns of a unique constraint or primary key: what makes two rows "the same". Only <code>doNothing()</code> may leave them out, to skip a conflict on any constraint; <code>doUpdateSet()</code> and every <code>doSelect…()</code> need them.
       li Catch the specific exception, and only where you can say something useful about it. Other errors keep propagating.
       li The same applies to updates and deletes: <code>returning()</code> says whether a row matched, so they need no <code>SELECT</code> first either.
   +section("sophisticated")

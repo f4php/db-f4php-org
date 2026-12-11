@@ -104,7 +104,7 @@ block content
       :esc
         use F4\DB;
 
-        // $after is the last row of the previous page, or null for the first page
+        // $after is the 'next' of the previous page, or null for the first page
         function publicTasksAfter(?array $after, int $limit = 20): array
         {
             $query = DB::select(['taskUUID', 'title', 'createdAt'])
@@ -113,22 +113,29 @@ block content
             if ($after !== null) {
                 $query->where(['("createdAt", "taskUUID") > ({#}, {#})' => [$after['createdAt'], $after['taskUUID']]]);
             }
-            return $query
+            $rows = $query
                 ->orderBy('createdAt', 'taskUUID')
-                ->limit($limit)
+                ->limit($limit + 1)
                 ->asTable();
+
+            // one row more than asked for means there is another page
+            return [
+                'tasks' => array_slice($rows, 0, $limit),
+                'next' => count($rows) > $limit ? $rows[$limit - 1] : null,
+            ];
         }
 
         $first = publicTasksAfter(null, limit: 2);
-        // titles: 'Open', 'Hidden project'
-        $next = publicTasksAfter($first[array_key_last($first)], limit: 2);
-        // titles: 'Review'
+        // titles: 'Open', 'Hidden project'; next: the 'Hidden project' row
+        $second = publicTasksAfter($first['next'], limit: 2);
+        // titles: 'Review'; next: null, so hide "load more"
     +code("Generated SQL")
       :esc
         SELECT "taskUUID", "title", "createdAt" FROM "task"
         WHERE "isPublic" = $1 AND ("createdAt", "taskUUID") > ($2, $3)
-        ORDER BY "createdAt", "taskUUID" LIMIT 2
+        ORDER BY "createdAt", "taskUUID" LIMIT 3
     ul
+      li The query asks for one row more than the page shows. If it arrives, the last shown row becomes the next cursor; if not, <code>next</code> is <code>null</code> and this was the last page, even when it is full. An empty page has no cursor, so it can't send the caller back to the start.
       li The row comparison is SQL with two placeholders, the way DB writes any comparison beyond equality. It compares <code>createdAt</code> first, and <code>taskUUID</code> only when the times are equal, so rows created at the same moment are neither skipped nor repeated.
       li The cursor, the comparison and <code>orderBy()</code> list the same columns in the same order and direction. For newest first, use <code>&lt;</code> and <code>DESC</code> on both columns.
       li An index on <code>("createdAt", "taskUUID")</code> lets each page start where the last one ended.

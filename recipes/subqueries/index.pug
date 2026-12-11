@@ -10,7 +10,7 @@ block vars
     ]
 
 block prerequisites
-  | Use PostgreSQL and <code>composer require f4php/db</code>. The examples use the tables <code>project</code>, <code>task</code>, <code>manager</code> and <code>project_member</code>. <a href="../../examples/projects.sql" download>Example schema and data</a>.
+  | Use PostgreSQL and <code>composer require f4php/db</code>. The examples use the tables <code>project</code>, <code>task</code>, <code>manager</code> and <code>project_member</code>; <code>manager.email</code> is unique. <a href="../../examples/projects.sql" download>Example schema and data</a>.
 
 block content
   +section("basic")
@@ -42,6 +42,8 @@ block content
     ul
       li The subquery's <code>managerUUID</code> is <code>$5</code>. Its parameters are numbered in the order they appear in the final SQL, however deep the builder is nested.
       li A placeholder takes only its own kind of value: a scalar, <code>null</code> or <code>DateTimeInterface</code> for <code>{#}</code>, an array of those for <code>{#,...#}</code>, a builder or <code>Fragment</code> for <code>{#::#}</code>. Anything else throws when the condition is added.
+      li One exception: a condition key with a single <code>{#}</code> doesn't take a date object as its value, and throws <code>Unsupported condition type</code>. Wrap the condition in a <code>Fragment</code> instead: <code>->where([new Fragment('"createdAt" &gt;= {#}', [$since])])</code>. Keys with a list or several placeholders take an array, and dates in it are fine.
+      li <code>{#,...#}</code> accepts an empty array and writes <code>IN ()</code>, which PostgreSQL rejects. Return early when the list is empty, before building the condition. The shorthand <code>['code' => []]</code> throws as soon as it is added.
       li The shorthand <code>['code' => [...]]</code> writes the same <code>IN</code> list. The placeholder form is for expressions the shorthand can't express.
   +section("advanced")
     p Most places that take a value or a table also take a builder, with no placeholder at all: a column in the select list, the value of a condition or an inserted column, a derived table in <code>from()</code>, and a common table expression in <code>with()</code>. Each one is parenthesized for you.
@@ -117,7 +119,7 @@ block content
         FROM "project" AS "p" JOIN "open_task" AS "t" USING ("projectUUID")
         GROUP BY ("code")
     ul
-      li A builder as a condition's value means <code>=</code>, so it must return one row. For several, write <code>'"column" IN ({#::#})'</code>.
+      li A builder as a condition's value means <code>=</code>, so it must return at most one row: look up by a unique column, such as <code>manager.email</code> here. For several, write <code>'"column" IN ({#::#})'</code>.
       li Inserts and updates take builders too: <code>values(['managerUUID' => DB::select(…)])</code> writes the subquery in place of the value.
       li A correlated subquery refers to the outer row with <code>matching::of('t.projectUUID', 'p.projectUUID')</code>, which compares two columns. An array value would be bound as text instead.
   +section("sophisticated")
